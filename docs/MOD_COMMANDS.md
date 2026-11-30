@@ -387,7 +387,7 @@ Notes:
 | `/pm /announce /announce_player` | Communication. `/announce` mirrors the in-game `/announce <message>` (see [Communication](#communication) above). |
 | `/useralert /useralert_global` | Popup alerts. `/useralert <player> <message>` sends a BB popup to one player; `/useralert_global <message>` sends it to everyone — the Discord equivalent of the in-game `/useralert` (see [Communication](#communication) above). |
 | `/forcemove /cleararea /lock /unlock` | Area control |
-| `/logs /auditlog /banlist` | Audit & logs |
+| `/logs /auditlog [filter] [limit] /banlist` | Audit & logs. `/auditlog` shows newest entries first and pages long results instead of truncating; `limit` defaults to 25 and accepts up to 200. Very large results are attached as a complete `audit-log.txt`. |
 | `/firewall on\|off` | Toggle IPHub VPN screening |
 | `/lockdown on\|off\|whitelist_all` | Toggle server lockdown / whitelist all currently-connected players. `on` also instantly kicks every connected non-moderator under the lockdown playtime purge threshold (`/setlockdownplaytime` in-game, 0 = off), and silently drops messages from anyone still under it for as long as lockdown stays on. |
 | `/restart` | Restart the server (Admin only) |

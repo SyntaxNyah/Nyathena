@@ -17,8 +17,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package athena
 
 import (
-	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -640,8 +640,25 @@ func (a *ServerAdapter) GetPlayerLogs(ipid string) []string {
 	return result
 }
 
-// GetAuditLog returns the last N lines of the audit log, optionally filtered by a search string.
-func (a *ServerAdapter) GetAuditLog(filter string) []string {
+// auditTailChunk is the reverse-read window used by GetAuditLog. Reading from
+// the end keeps a normal /auditlog cheap even when audit.log is large; a
+// filter that only matches old entries walks further back until it finds
+// `limit` matches or reaches the start of the file.
+const auditTailChunk = 64 * 1024
+
+// GetAuditLog returns up to limit recent audit-log lines matching filter,
+// newest first. A non-positive limit falls back to 50; values above 1000 are
+// capped. It reads backwards from the end of audit.log and stops as soon as
+// enough matches are collected, so the common case never touches the whole
+// file. Memory use is bounded by the requested limit plus one read chunk.
+func (a *ServerAdapter) GetAuditLog(filter string, limit int) []string {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+
 	auditPath := logger.LogPath + "/audit.log"
 	f, err := os.Open(auditPath)
 	if err != nil {
@@ -649,21 +666,167 @@ func (a *ServerAdapter) GetAuditLog(filter string) []string {
 	}
 	defer f.Close()
 
-	var lines []string
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if filter == "" || strings.Contains(strings.ToLower(line), strings.ToLower(filter)) {
-			lines = append(lines, line)
-		}
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return nil
 	}
 
-	// Return the last 50 matching lines.
-	const maxLines = 50
-	if len(lines) > maxLines {
-		lines = lines[len(lines)-maxLines:]
+	lines, err := readAuditTail(f, info.Size(), filter, limit)
+	if err != nil {
+		logger.LogWarningf("GetAuditLog: reading %s: %v", auditPath, err)
 	}
 	return lines
+}
+
+// readAuditTail walks f backwards from size in auditTailChunk-sized windows.
+// Lines are returned newest-first. carry holds the suffix of the line that
+// crosses the current window's lower boundary so it can be rejoined with the
+// preceding chunk. The read buffer and join buffer are reused across windows,
+// so a normal request allocates only the returned strings.
+func readAuditTail(f *os.File, size int64, filter string, limit int) ([]string, error) {
+	return readAuditTailSize(f, size, filter, limit, auditTailChunk)
+}
+
+// readAuditTailSize is readAuditTail with an explicit window size, kept small
+// and parameterised so boundary handling can be tested with tiny chunks.
+func readAuditTailSize(f *os.File, size int64, filter string, limit int, chunkSize int) ([]string, error) {
+	if chunkSize <= 0 {
+		chunkSize = auditTailChunk
+	}
+	if size > 0 && int64(chunkSize) > size {
+		chunkSize = int(size)
+	}
+	if chunkSize < 1 {
+		chunkSize = 1
+	}
+
+	needle := strings.TrimSpace(filter)
+	asciiNeedle := isASCII(needle)
+	needleLower := ""
+	if !asciiNeedle {
+		needleLower = strings.ToLower(needle)
+	}
+
+	lines := make([]string, 0, limit)
+	pos := size
+	carry := make([]byte, 0, 256)
+	chunkBuf := make([]byte, chunkSize)
+	var combined []byte
+
+	for pos > 0 && len(lines) < limit {
+		readSize := int64(len(chunkBuf))
+		if pos < readSize {
+			readSize = pos
+		}
+		pos -= readSize
+
+		chunk := chunkBuf[:readSize]
+		if _, err := f.ReadAt(chunk, pos); err != nil && err != io.EOF {
+			return lines, err
+		}
+
+		data := chunk
+		if len(carry) > 0 {
+			if combined == nil {
+				combined = make([]byte, 0, chunkSize*2)
+			}
+			combined = append(combined[:0], chunk...)
+			combined = append(combined, carry...)
+			data = combined
+		}
+
+		// Skip trailing newlines; the bytes before them are real lines.
+		end := len(data)
+		for end > 0 && data[end-1] == '\n' {
+			end--
+		}
+
+		lineEnd := end
+		carried := false
+		for i := end - 1; i >= -1; i-- {
+			if i >= 0 && data[i] != '\n' {
+				continue
+			}
+			lineStart := i + 1
+			if lineStart == 0 && pos > 0 {
+				// The first line began before this window. Save it and
+				// process it after the preceding chunk has been read.
+				carry = append(carry[:0], data[:lineEnd]...)
+				carried = true
+				break
+			}
+			if lineEnd > lineStart && auditLineMatches(data[lineStart:lineEnd], needle, needleLower, asciiNeedle) {
+				lines = append(lines, string(data[lineStart:lineEnd]))
+				if len(lines) >= limit {
+					return lines, nil
+				}
+			}
+			lineEnd = i
+			if i == -1 {
+				break
+			}
+		}
+		if carried {
+			continue
+		}
+		if pos == 0 {
+			carry = carry[:0]
+		}
+	}
+	return lines, nil
+}
+
+func auditLineMatches(line []byte, needle, needleLower string, asciiNeedle bool) bool {
+	if needle == "" {
+		return true
+	}
+	if asciiNeedle {
+		return containsFoldASCII(line, needle)
+	}
+	return strings.Contains(strings.ToLower(string(line)), needleLower)
+}
+
+// containsFoldASCII is a zero-allocation case-insensitive substring check for
+// ordinary audit-log text. Non-ASCII filters use the Unicode-safe fallback.
+func containsFoldASCII(haystack []byte, needle string) bool {
+	n := len(needle)
+	if n == 0 {
+		return true
+	}
+	if len(haystack) < n {
+		return false
+	}
+	for i := 0; i+n <= len(haystack); i++ {
+		if lowerASCII(haystack[i]) != lowerASCII(needle[0]) {
+			continue
+		}
+		j := 1
+		for ; j < n; j++ {
+			if lowerASCII(haystack[i+j]) != lowerASCII(needle[j]) {
+				break
+			}
+		}
+		if j == n {
+			return true
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
 }
 
 // GetServerName returns the server's name.
