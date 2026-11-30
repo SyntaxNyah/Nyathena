@@ -1380,6 +1380,8 @@ func (client *Client) clientCleanup() {
 				a.RemoveInvited(client.Uid())
 			}
 		}
+		// A disconnecting CM's area banishments die with their session.
+		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		clearVoiceRateStateForUID(client.Uid())
 		players.RemovePlayer()
 		requestPlayerCountAdvertise()
@@ -2095,6 +2097,24 @@ func (client *Client) ChangeArea(a *area.Area) bool {
 		client.SendServerMessage("You are jailed in this area")
 		return false
 	}
+	// Area banishment: IPID-keyed, and only enforced while the issuing CM is
+	// still in this area with CM status. Administrators are exempt, matching
+	// /areakick.
+	if !permissions.IsAdmin(client.Perms()) {
+		if b, ok := a.Banishment(client.Ipid()); ok && areaBanishmentActive(b, a) {
+			issuer := b.IssuerName
+			if issuer == "" {
+				issuer = fmt.Sprintf("UID %d", b.IssuerUID)
+			}
+			msg := fmt.Sprintf("You are banished from %v by %v.", a.Name(), issuer)
+			if b.Reason != "" {
+				msg += " Reason: " + b.Reason
+			}
+			msg += " They must /areaunbanish you or leave the area."
+			client.SendServerMessage(msg)
+			return false
+		}
+	}
 	// Admin-lock: a /adminlock'd area refuses everyone but administrators —
 	// even moderators and shadow mods with BYPASS_LOCK, and even invited
 	// players. Checked before the normal lock so there is no emergency-bypass or
@@ -2136,6 +2156,8 @@ func (client *Client) ChangeArea(a *area.Area) bool {
 		}
 	}
 	if client.Area() != nil {
+		// A CM's area banishments die when they leave the area.
+		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		client.liftAreaMuteOnDeparture(a)
 		addToBuffer(client, "AREA", "Left area.", false)
 		leaveVoiceForClient(client)
@@ -2680,6 +2702,7 @@ func (client *Client) SetEventAlertsHide(h bool) {
 // the jailed-player area-lock and area invitation checks that ChangeArea enforces.
 // Used to place a jailed player into their designated cell (both at jail time and on reconnect).
 func (client *Client) forceChangeArea(a *area.Area) {
+	client.Area().RemoveBanishmentsByIssuer(client.Uid())
 	client.liftAreaMuteOnDeparture(a)
 	addToBuffer(client, "AREA", "Left area.", false)
 	if client.Area().PlayerCount() <= 1 {

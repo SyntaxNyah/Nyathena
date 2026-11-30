@@ -107,6 +107,8 @@ Censor trips (AutoMod banned words and `censored_names.txt` shownames) alert eve
 | `/invite <uid>` | NONE (CM) | Invite a UID. In a **locked** area this grants entry; in **spectate mode** it also grants the right to speak in IC (same as `/spectate invite`). Requires the area to be locked or in spectate mode — in a plain unlocked area it explains how to restrict the area first instead of doing nothing. |
 | `/uninvite <uid>` | NONE (CM) | Remove from invite list |
 | `/kick <uid>` (in-area) | NONE (CM) | Eject a player from the area. Now also pulls them from the invite list, so they can't walk back into a locked room. |
+| `/areabanish <uids> [reason]` | NONE (CM) | Eject players to the lobby and block their **IPID** from re-entering this area until `/areaunbanish` or the issuing CM leaves/disconnects/loses CM status. Reconnecting with a new UID does not bypass it. |
+| `/areaunbanish [uid\|ipid]` | NONE (CM) | Lift an area banishment by UID or IPID. With no argument, lists active banishments in the area. |
 | `/cleararea` | MOVE_USERS | Move all players out of an area to the lobby |
 | `/forcemove <uid> <area>` | MOVE_USERS | Force-move a player |
 | `/jail <uid>` | MUTE | Restrict a player to the jail area |
