@@ -88,7 +88,7 @@ For moderator-only commands, see [`MOD_COMMANDS.md`](MOD_COMMANDS.md). For casin
 | `/loadtestimony [name]` | Load a saved testimony for playback, or list the saved ones (CM only) |
 | `/examine` | Start cross-examination playback |
 | `/vote <option>` | Vote on the area's active poll |
-| `/cvote <action> <uid> [reason]` | Community moderation vote (kick/mute/ban/warn/areakick). Moderators have the final say. |
+| `/cvote <action> <uid> [reason]` | Community moderation vote (kick/mute/ban/warn/areakick) in the target's room. Requires a 66% majority of the room's eligible voters (10 people → 6 yes votes). Starting a vote has a 10-minute per-player cooldown and a 5-minute server-wide cooldown. Moderators have the final say. |
 
 ---
 

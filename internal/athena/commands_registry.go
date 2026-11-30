@@ -1245,7 +1245,10 @@ func initCommands() {
 				"  warn     — send the player a formal warning message\n" +
 				"  areakick — move the player to the default area\n" +
 				"\n" +
-				"Votes require a majority to pass; moderators always make the final call.\n" +
+				"Votes are room votes: only players in the target's room may vote, and a\n" +
+				"66% majority of the room's eligible voters is required (10 people = 6 yes).\n" +
+				"Starting a vote has a 10-minute per-player and 5-minute server-wide cooldown.\n" +
+				"Moderators always make the final call.\n" +
 				"\n" +
 				"Moderator sub-commands:\n" +
 				"  /cvote accept <uid>  — enforce a passed vote\n" +

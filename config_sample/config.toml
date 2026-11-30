@@ -1426,16 +1426,42 @@ Join our Discord: https://discord.gg/your-invite-here
 
 # Enable the community moderation vote system.
 # When enabled, players can use /cvote to request moderation actions against
-# other players. Once enough votes are collected (vote_threshold), moderators
-# are notified and can accept or reject the vote with /cvote accept|reject.
-# Moderators always have final say - no action is taken automatically.
+# other players. A vote is a room vote: only players standing in the target's
+# room may vote, and it passes once the room-majority threshold below is met.
+# Moderators are then notified and can accept or reject the vote with
+# /cvote accept|reject. Moderators always have final say - no action is taken
+# automatically.
 # Default: false
 enable_community_vote = false
 
-# Number of unique player votes required to pass a community vote.
-# Votes are de-duplicated by IPID so each IP address can only contribute one vote.
+# Percentage of a room's eligible voters that must vote yes for a community
+# vote to pass. The target does not count towards the room total, moderators
+# cannot vote and do not count, and one IPID counts as one voter.
+# The threshold is rounded up, so a room of 10 people has 9 eligible voters
+# and requires 6 yes votes at 66%.
+# Set to 0 to fall back to the fixed vote_threshold below.
+# Default: 66
+vote_threshold_percent = 66
+
+# Fixed number of unique player votes required when vote_threshold_percent is
+# 0. Votes are de-duplicated by IPID so each IP address can only contribute
+# one vote. Ignored while vote_threshold_percent is greater than 0.
 # Default: 3
 vote_threshold = 3
+
+# Seconds a player must wait after STARTING a community vote before they can
+# start another one. Joining an existing vote is not affected. Keyed by IPID,
+# so reconnecting does not reset the cooldown.
+# Set to 0 to disable.
+# Default: 600 (10 minutes)
+vote_user_cooldown = 600
+
+# Seconds the whole server must wait after any community vote is started
+# before anyone can start another one. Joining an existing vote is not
+# affected.
+# Set to 0 to disable.
+# Default: 300 (5 minutes)
+vote_global_cooldown = 300
 
 # Seconds a community vote remains active before it expires.
 # This timer applies both to votes collecting signatures and to passed votes
