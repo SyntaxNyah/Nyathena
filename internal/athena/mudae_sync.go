@@ -18,6 +18,7 @@ package athena
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/MangosArentLiterature/Athena/internal/db"
@@ -134,8 +135,37 @@ func mudaeSyncWithSource(source []string, archiveMissing, force bool) mudaeSyncS
 	mudaeReady.Store(status.OK)
 	mudaeLastSyncPtr.Store(&status)
 	db.MudaeLogSync(time.Now().Unix(), res.SourceCount, res.Added, res.Reactivated, res.Archived,
-		map[bool]string{true: "ok", false: "empty"}[status.OK], res.Reason) //nolint:errcheck
+		map[bool]string{true: "ok", false: "empty"}[status.OK], mudaeSyncLogDetails(res)) //nolint:errcheck
+	if status.OK {
+		mudaePruneOptionalLogs()
+	}
 	return status
+}
+
+// mudaePruneOptionalLogs applies configured retention to optional logs only.
+func mudaePruneOptionalLogs() {
+	cfg := mudaeCfg()
+	if cfg == nil || (cfg.RollLogRetentionDays <= 0 && cfg.SyncLogRetentionDays <= 0) {
+		return
+	}
+	n, err := db.MudaePruneLogs(cfg.RollLogRetentionDays, cfg.SyncLogRetentionDays, time.Now().Unix())
+	if err != nil {
+		logger.LogWarningf("MUDAE: log pruning failed: %v", err)
+		return
+	}
+	if n > 0 {
+		logger.LogInfof("MUDAE: pruned %d optional log row(s)", n)
+	}
+}
+
+// mudaeSyncLogDetails records the character names whose status changed, capped
+// so a large first import cannot balloon the log row.
+func mudaeSyncLogDetails(res db.MudaeSyncResult) string {
+	return fmt.Sprintf("added=[%s] reactivated=[%s] archived=[%s] %s",
+		strings.Join(res.AddedNames, ", "),
+		strings.Join(res.ReactivatedNames, ", "),
+		strings.Join(res.ArchivedNames, ", "),
+		res.Reason)
 }
 
 // mudaeReloadSync is called by ReloadConfig after characters.txt has been

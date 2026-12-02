@@ -120,3 +120,31 @@ func MudaeEquippedTitle(username string) (string, error) {
 	}
 	return id, err
 }
+
+// MudaeTitleEntry is one unlocked title.
+type MudaeTitleEntry struct {
+	ID         string
+	Equipped   bool
+	UnlockedAt int64
+}
+
+// MudaeTitles returns every unlocked title for a player.
+func MudaeTitles(username string) ([]MudaeTitleEntry, error) {
+	rows, err := db.Query(`SELECT TITLE_ID, EQUIPPED, UNLOCKED_AT FROM MUDAE_TITLES
+		WHERE USERNAME = ? ORDER BY UNLOCKED_AT ASC, TITLE_ID ASC`, username)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeTitleEntry
+	for rows.Next() {
+		var t MudaeTitleEntry
+		var equipped int
+		if err := rows.Scan(&t.ID, &equipped, &t.UnlockedAt); err != nil {
+			return nil, err
+		}
+		t.Equipped = equipped != 0
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MangosArentLiterature/Athena/internal/area"
+	"github.com/MangosArentLiterature/Athena/internal/db"
 	"github.com/MangosArentLiterature/Athena/internal/settings"
 )
 
@@ -166,5 +168,35 @@ func TestMudaeRateLimitIsBounded(t *testing.T) {
 	_ = mudaeRateLimited("carol", "info", 60)
 	if mudaeRateLimited("alice", "info", 60) {
 		t.Fatal("map reset should have cleared alice's entry")
+	}
+}
+func TestMudaeSubOnePercentAnnouncementIsGlobalTwice(t *testing.T) {
+	withMudaeConfig(t, func(c *settings.MudaeConfig) {
+		c.AnnounceArea = true
+		c.GlobalAnnounceBelowPercent = 1.0
+		c.GlobalAnnounceBasis = "probability"
+		c.GlobalAnnounceRepeat = 2
+	})
+	newTestClients(t)
+	a := area.NewArea(area.AreaData{Name: "Courtroom"}, 5, 10, area.EviAny)
+	conn := &captureConn{}
+	client := &Client{conn: conn, uid: 1, ipid: "ip-mudae", area: a, char: -1, jailAreaID: -1}
+	clients.AddClient(client)
+
+	// Ultra Rare is below 1% with the default weights: one area line plus two
+	// global lines.
+	mudaeAnnounceRoll(client, db.MudaeRollResult{CharacterName: "UltraRena", RarityID: 7})
+	out := conn.String()
+	if got := strings.Count(out, "UltraRena"); got != 3 {
+		t.Fatalf("expected 3 UltraRena announcements (area + 2 global), got %d:\n%s", got, out)
+	}
+
+	// Silver is above 1%: area only.
+	conn2 := &captureConn{}
+	client2 := &Client{conn: conn2, uid: 2, ipid: "ip-mudae-2", area: a, char: -1, jailAreaID: -1}
+	clients.AddClient(client2)
+	mudaeAnnounceRoll(client2, db.MudaeRollResult{CharacterName: "SilverRena", RarityID: 6})
+	if got := strings.Count(conn2.String(), "SilverRena"); got != 1 {
+		t.Fatalf("expected area-only announcement for silver, got %d:\n%s", got, conn2.String())
 	}
 }

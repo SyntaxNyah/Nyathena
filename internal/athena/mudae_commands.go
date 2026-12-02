@@ -65,6 +65,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaePool(client, rest)
 	case "balance", "pebbles":
 		cmdMudaeBalance(client)
+	case "richest":
+		cmdMudaeRichest(client)
 	case "daily":
 		cmdMudaeClaim(client, "daily")
 	case "weekly":

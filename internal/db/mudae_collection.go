@@ -139,6 +139,34 @@ func MudaeCollectionCount(owner string) (int64, error) {
 	return n, err
 }
 
+// MudaeSearchOwnedCollectibles searches one owner's live collection by
+// character name. LIKE wildcards are escaped.
+func MudaeSearchOwnedCollectibles(owner, query string, limit int) ([]MudaeCollectible, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	escaped := strings.ReplaceAll(query, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
+	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
+	like := "%" + strings.ToLower(escaped) + "%"
+	rows, err := db.Query(mudaeCollectibleSelect+`
+		WHERE c.OWNER = ? AND c.REMOVED = 0 AND ch.NAME_LOWER LIKE ? ESCAPE '\'
+		ORDER BY c.RARITY_ID DESC, c.ID ASC LIMIT ?`, owner, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeCollectible
+	for rows.Next() {
+		c, err := scanMudaeCollectible(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // MudaeCollectionUniqueCount returns the number of distinct characters owned.
 func MudaeCollectionUniqueCount(owner string) (int64, error) {
 	var n int64

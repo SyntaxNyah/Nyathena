@@ -24,7 +24,25 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/db"
 )
 
-// cmdMudaeLeaderboard handles /mudae leaderboard [board] [page].
+// cmdMudaeRichest shows the top Pebble balances.
+func cmdMudaeRichest(client *Client) {
+	rows, err := db.MudaeTopPebbles(10, 0)
+	if err != nil {
+		client.SendServerMessage("[MUDAE] Could not read the Pebble leaderboard.")
+		return
+	}
+	if len(rows) == 0 {
+		client.SendServerMessage("[MUDAE] No Pebble balances yet.")
+		return
+	}
+	var sb strings.Builder
+	sb.WriteString("[MUDAE] Richest players:\n")
+	for i, e := range rows {
+		sb.WriteString(fmt.Sprintf("  %d. %s — %d Pebbles\n", i+1, e.Username, e.Score))
+	}
+	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
+}
+
 func cmdMudaeLeaderboard(client *Client, args []string) {
 	board := "points"
 	page := 1

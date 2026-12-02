@@ -218,6 +218,14 @@ func cmdMudaeSearch(client *Client, args []string) {
 	for _, c := range matches {
 		sb.WriteString(fmt.Sprintf("  %s — /mudae pool %s\n", mudaeCharLabel(c.Name, c.Status), c.Name))
 	}
+	if account := mudaeAccountName(client); account != "" {
+		if owned, err := db.MudaeSearchOwnedCollectibles(account, query, 10); err == nil && len(owned) > 0 {
+			sb.WriteString("  Your matching collectibles:\n")
+			for _, c := range owned {
+				sb.WriteString("    " + mudaeCollectibleLine(c) + "\n")
+			}
+		}
+	}
 	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
 }
 

@@ -163,25 +163,22 @@ func cmdMudaeTitles(client *Client) {
 	if !ok {
 		return
 	}
-	items, err := db.MudaeShopPurchases(username)
+	titles, err := db.MudaeTitles(username)
 	if err != nil {
 		client.SendServerMessage("[MUDAE] Could not read your titles.")
 		return
 	}
-	equipped, _ := db.MudaeEquippedTitle(username)
-	var lines []string
-	for _, id := range items {
-		if it, ok := mudaeShopIndex[id]; ok && it.TitleID != "" {
-			mark := ""
-			if strings.EqualFold(it.TitleID, equipped) {
-				mark = " (equipped)"
-			}
-			lines = append(lines, fmt.Sprintf("  %s — %s%s", it.TitleID, it.Name, mark))
-		}
-	}
-	if len(lines) == 0 {
-		client.SendServerMessage("[MUDAE] You have no titles. Titles are sold in /mudae shop titles.")
+	if len(titles) == 0 {
+		client.SendServerMessage("[MUDAE] You have no titles. Titles are sold in /mudae shop titles and awarded by achievements.")
 		return
+	}
+	var lines []string
+	for _, t := range titles {
+		mark := ""
+		if t.Equipped {
+			mark = " (equipped)"
+		}
+		lines = append(lines, fmt.Sprintf("  %s%s", t.ID, mark))
 	}
 	client.SendServerMessage("[MUDAE] Titles:\n" + strings.Join(lines, "\n") + "\nEquip: /mudae title <title_id>")
 }

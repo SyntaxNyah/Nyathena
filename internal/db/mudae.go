@@ -76,14 +76,17 @@ func (s MudaeSupply) Remaining() int64 {
 
 // MudaeSyncResult summarises one characters.txt synchronisation.
 type MudaeSyncResult struct {
-	SourceCount int
-	Added       int
-	Reactivated int
-	Archived    int
-	Unchanged   int
-	Skipped     bool
-	Reason      string
-	Duration    time.Duration
+	SourceCount      int
+	Added            int
+	Reactivated      int
+	Archived         int
+	Unchanged        int
+	Skipped          bool
+	Reason           string
+	Duration         time.Duration
+	AddedNames       []string
+	ReactivatedNames []string
+	ArchivedNames    []string
 }
 
 // MudaeRollResult is the outcome of one atomic roll.
@@ -493,6 +496,9 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 			}
 			if wasUnobtainable {
 				res.Reactivated++
+				if len(res.ReactivatedNames) < 50 {
+					res.ReactivatedNames = append(res.ReactivatedNames, name)
+				}
 			} else {
 				res.Unchanged++
 			}
@@ -512,6 +518,9 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 			maxID = id
 		}
 		res.Added++
+		if len(res.AddedNames) < 50 {
+			res.AddedNames = append(res.AddedNames, name)
+		}
 	}
 
 	if archiveMissing {
@@ -533,6 +542,9 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 				return res, err
 			}
 			res.Archived++
+			if len(res.ArchivedNames) < 50 {
+				res.ArchivedNames = append(res.ArchivedNames, c.Name)
+			}
 		}
 	}
 
