@@ -108,6 +108,37 @@ A separate, no-stakes economy for servers that want activities without gambling.
 Pebble Mode is enabled in every area by default. Staff can disable mini-games or world events in a specific area with `/pebbleset`.
 
 
+### MUDAE Character Collection (`[Mudae] enabled = true`)
+
+A Mudae-style collection, trading and auction system driven by `characters.txt`.
+Disabled by default. Startup synchronisation runs in the background, so a large
+character file never delays server boot; rolling stays disabled until the first
+sync completes.
+
+- **Rolling:** `/mudae roll`, one roll per account every 12 hours, 72 hours of
+  accumulated playtime required. 18 rarity tiers with normalised weights and
+  permanent lifetime supplies for Rare and above.
+- **Announcements:** every roll is announced in the roller's area as OOC.
+  Sub-1% rarities are also announced globally twice by default, with escalating
+  rarity-specific message variants.
+- **Pool lookup:** `/mudae pool <character> [rarity]` shows exactly how many
+  copies of each rarity remain, including sold-out/retired status.
+- **Collections and showcases:** `/mudae collection`, favourites, wishlists,
+  locks, custom/automatic showcases and permanent slot upgrades.
+- **Trading and sales:** `/mudae trade`, `/mudae sell <id> <price>`,
+  `/mudae market`, `/mudae buy`, and a public OOC auction house
+  (`/mudae ah`) with Pebbles auctions and character-for-character exchanges.
+  Selling never pays out from the server — another player must buy the listing.
+- **Economy:** shared Nyathena Pebbles, daily/weekly rewards, cosmetics, titles,
+  showcase upgrades, leaderboards, achievements, franchises, pity, seasonal
+  events, battles, popularity voting and collectible levels.
+- **Unobtainable characters:** missing `characters.txt` entries are tagged
+  `[UNOBTAINABLE]`, removed from rolling, and kept forever for display and
+  existing ownership. Reintroduced characters reuse their original records.
+
+Full reference: `docs/MUDAE.md`. In-game: `/help mudae`.
+
+
 ### Discord Bot Integration
 
 A full Discord bot with slash commands, mod-bridge embeds, area/player listings, and live security toggles — so moderators can respond to incidents without being logged into the AO server.

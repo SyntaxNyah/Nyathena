@@ -70,7 +70,7 @@ func MudaeAdminGrant(username string, characterID, rarityID int, maxSupply, poin
 		issuanceType = "admin"
 	}
 	first := 0
-	if firstEdition && issued <= 1 {
+	if firstEdition && consume && issued == 1 {
 		first = 1
 	}
 	var id int64
@@ -104,12 +104,12 @@ func MudaeAdminRemove(collectibleID int64, actor string, now int64) (string, err
 		return "", err
 	}
 	defer tx.Rollback() //nolint:errcheck
-	var owner, state, charName string
+	var owner, state, charName, issuance string
 	var charID, rarityID int
 	var removed int
-	if err := tx.QueryRow(`SELECT c.OWNER, c.STATE, c.REMOVED, c.CHAR_ID, c.RARITY_ID, ch.NAME
+	if err := tx.QueryRow(`SELECT c.OWNER, c.STATE, c.REMOVED, c.CHAR_ID, c.RARITY_ID, c.ISSUANCE_TYPE, ch.NAME
 		FROM MUDAE_COLLECTIBLES c JOIN MUDAE_CHARACTERS ch ON ch.ID = c.CHAR_ID WHERE c.ID = ?`, collectibleID).
-		Scan(&owner, &state, &removed, &charID, &rarityID, &charName); err != nil {
+		Scan(&owner, &state, &removed, &charID, &rarityID, &issuance, &charName); err != nil {
 		if err == sql.ErrNoRows {
 			return "", fmt.Errorf("collectible not found")
 		}
@@ -131,9 +131,11 @@ func MudaeAdminRemove(collectibleID int64, actor string, now int64) (string, err
 	if _, err := tx.Exec(`DELETE FROM MUDAE_SHOWCASE_DRAFT WHERE COLLECTIBLE_ID = ?`, collectibleID); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(`UPDATE MUDAE_SUPPLY SET CURRENT_EXISTING = MAX(CURRENT_EXISTING - 1, 0)
-		WHERE CHAR_ID = ? AND RARITY_ID = ?`, charID, rarityID); err != nil {
-		return "", err
+	if issuance != "admin_exception" {
+		if _, err := tx.Exec(`UPDATE MUDAE_SUPPLY SET CURRENT_EXISTING = MAX(CURRENT_EXISTING - 1, 0)
+			WHERE CHAR_ID = ? AND RARITY_ID = ?`, charID, rarityID); err != nil {
+			return "", err
+		}
 	}
 	if _, err := tx.Exec(`INSERT INTO MUDAE_TRANSACTIONS
 		(COLLECTIBLE_ID, FROM_OWNER, TO_OWNER, TX_TYPE, PEBBLES, CREATED_AT, DETAILS)

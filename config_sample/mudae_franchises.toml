@@ -1,0 +1,17 @@
+# MUDAE franchise collections
+#
+# Optional. Each key is a franchise name; the array lists character names from
+# characters.txt. Completion is based on owning at least one collectible of
+# each listed character, regardless of rarity. Unobtainable characters remain
+# valid for historical completion records.
+#
+# Reload with: /mudae admin franchises reload
+#
+# Example:
+#
+# [Franchises]
+# "Ace Attorney" = ["Phoenix", "Maya", "Edgeworth"]
+# "Umineko" = ["Battler", "Beatrice"]
+#
+# The file may be left empty or omitted entirely.
+[Franchises]

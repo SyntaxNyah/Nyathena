@@ -213,10 +213,18 @@ func cmdMudaeAHTradeAccept(client *Client, args []string) {
 		client.SendServerMessage("[MUDAE] Could not accept that offer: " + err.Error())
 		return
 	}
+	sellerName := res.SellerCharacter
+	offererName := res.OffererCharacter
+	if c, ok, _ := db.MudaeCollectibleByID(res.SellerCollectible); ok {
+		sellerName = mudaeCharLabel(c.CharacterName, c.CharacterStatus)
+	}
+	if c, ok, _ := db.MudaeCollectibleByID(res.OffererCollectible); ok {
+		offererName = mudaeCharLabel(c.CharacterName, c.CharacterStatus)
+	}
 	msg := fmt.Sprintf("[MUDAE AH] %s accepted %s's offer! %s %s and %s %s have been exchanged.",
 		res.Seller, res.Offerer,
-		strings.ToUpper(mudaeRarity(res.SellerRarity).Name), res.SellerCharacter,
-		strings.ToUpper(mudaeRarity(res.OffererRarity).Name), res.OffererCharacter)
+		strings.ToUpper(mudaeRarity(res.SellerRarity).Name), sellerName,
+		strings.ToUpper(mudaeRarity(res.OffererRarity).Name), offererName)
 	mudaeEvaluateAchievementsAccount(res.Seller, res.SellerRarity, 0, "trade")
 	mudaeEvaluateAchievementsAccount(res.Offerer, res.OffererRarity, 0, "trade")
 	if client.Area() != nil {

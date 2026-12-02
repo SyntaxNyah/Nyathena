@@ -215,7 +215,8 @@ func cmdMudaeAccept(client *Client, args []string) {
 	var names []string
 	for _, it := range itemsBefore {
 		if c, ok, _ := db.MudaeCollectibleByID(it.CollectibleID); ok {
-			names = append(names, fmt.Sprintf("%s %s", mudaeRarity(c.RarityID).Name, c.CharacterName))
+			names = append(names, fmt.Sprintf("%s %s",
+				mudaeRarity(c.RarityID).Name, mudaeCharLabel(c.CharacterName, c.CharacterStatus)))
 		}
 	}
 	msg := fmt.Sprintf("[MUDAE] Trade #%d completed between %s and %s: %s.",
@@ -298,7 +299,8 @@ func mudaeTradeItemNames(tradeID int64) []string {
 	var out []string
 	for _, it := range items {
 		if c, ok, _ := db.MudaeCollectibleByID(it.CollectibleID); ok {
-			out = append(out, fmt.Sprintf("%s %s (#%d)", mudaeRarity(c.RarityID).Name, c.CharacterName, c.ID))
+			out = append(out, fmt.Sprintf("%s %s (#%d)",
+				mudaeRarity(c.RarityID).Name, mudaeCharLabel(c.CharacterName, c.CharacterStatus), c.ID))
 		}
 	}
 	return out
