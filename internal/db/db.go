@@ -450,6 +450,9 @@ func Open() error {
 	if err != nil {
 		return err
 	}
+	if err := initMudaeSchema(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1072,7 +1075,6 @@ func CheckEmergencyPassword(username string) (bool, error) {
 }
 
 // AuthenticateEmergencyPassword compares the given password parameter to the user's emergency password.
-//
 func AuthenticateEmergencyPassword(username string, emergencyPassword []byte) error {
 	var rpass, rperms string
 	result := db.QueryRow("SELECT EMERGENCY_PASSWORD, PERMISSIONS FROM USERS WHERE USERNAME = ?", username)
