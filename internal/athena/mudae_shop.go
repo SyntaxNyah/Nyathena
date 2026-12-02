@@ -124,6 +124,9 @@ func cmdMudaeBuy(client *Client, args []string) {
 	if !ok {
 		return
 	}
+	if _, ok := mudaeRequireEligible(client); !ok {
+		return
+	}
 	query := strings.Join(args, " ")
 	item, found := mudaeShopItemByQuery(query)
 	if !found {

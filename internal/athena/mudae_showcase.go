@@ -477,6 +477,9 @@ func cmdMudaeBuyShowcase(client *Client) {
 	if !ok {
 		return
 	}
+	if _, ok := mudaeRequireEligible(client); !ok {
+		return
+	}
 	capacity, err := mudaeShowcaseCapacity(username)
 	if err != nil {
 		client.SendServerMessage("[MUDAE] Could not read your showcase capacity.")
