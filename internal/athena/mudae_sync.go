@@ -37,7 +37,17 @@ func initMudae(conf *settings.Config) {
 	}
 	refreshMudaeDistribution()
 	mudaeReady.Store(false)
+	startupCutoff := time.Now().Unix()
 	go func() {
+		if cleanup, err := db.MudaeCancelActiveListingsOnStartup(startupCutoff, time.Now().Unix()); err != nil {
+			logger.LogErrorf("MUDAE: startup auction cleanup failed: %v", err)
+		} else {
+			logger.LogInfof("MUDAE: startup cleanup cancelled %d auction(s) and %d exchange listing(s), refunded %d bid(s) (%d Pebbles)",
+				cleanup.AuctionsCancelled, cleanup.AHTradesCancelled, cleanup.BidsRefunded, cleanup.PebblesRefunded)
+			if len(cleanup.SkippedListings) > 0 {
+				logger.LogWarningf("MUDAE: could not cancel listing(s) %v at startup; left active for admin review", cleanup.SkippedListings)
+			}
+		}
 		status := mudaeSyncNow(true, false)
 		if status.OK {
 			logger.LogInfof("MUDAE: startup sync complete (%d source, %d added, %d reactivated, %d archived) in %s",

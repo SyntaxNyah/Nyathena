@@ -141,6 +141,21 @@ Highlights:
 - Profile: `/profile <account>` includes MUDAE totals, points, title, showcase
   and (privacy permitting) Pebbles
 
+## Restart behaviour for auctions
+
+On every server start, MUDAE cancels any **Pebbles auction** or
+**character-for-character auction-house listing** that was active before the
+restart:
+
+- escrowed bids are refunded to the bidders;
+- every listed/offered collectible is returned to its owner;
+- those listings are marked cancelled;
+- fixed-price marketplace listings are left active, because they hold no
+  escrowed currency and their collectible simply remains owned by the seller.
+
+Only listings created **before** the current startup are affected, so new
+listings created after the server comes up are not cancelled.
+
 ## Administrative commands
 
 All commands require `ADMIN` and are written to `MUDAE_ADMIN_LOG` with actor,

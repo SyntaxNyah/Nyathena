@@ -129,6 +129,8 @@ sync completes.
   `/mudae market`, `/mudae buy`, and a public OOC auction house
   (`/mudae ah`) with Pebbles auctions and character-for-character exchanges.
   Selling never pays out from the server — another player must buy the listing.
+  Active auctions/exchanges are cancelled on restart, with bids refunded and
+  collectibles returned to their owners.
 - **Economy:** shared Nyathena Pebbles, daily/weekly rewards, cosmetics, titles,
   showcase upgrades, leaderboards, achievements, franchises, pity, seasonal
   events, battles, popularity voting and collectible levels.
