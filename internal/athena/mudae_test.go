@@ -1,0 +1,170 @@
+/* Athena - A server for Attorney Online 2 written in Go
+Copyright (C) 2022 MangosArentLiterature <mango@transmenace.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+
+package athena
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/MangosArentLiterature/Athena/internal/settings"
+)
+
+func withMudaeConfig(t *testing.T, mutate func(*settings.MudaeConfig)) {
+	t.Helper()
+	old := config
+	cfg := settings.DefaultConfig()
+	cfg.MudaeConfig.Enabled = true
+	if mutate != nil {
+		mutate(&cfg.MudaeConfig)
+	}
+	config = cfg
+	refreshMudaeDistribution()
+	t.Cleanup(func() {
+		config = old
+		refreshMudaeDistribution()
+	})
+}
+
+func TestMudaeDistributionNormalisesWeights(t *testing.T) {
+	withMudaeConfig(t, nil)
+	d := mudaeDistributionSnapshot()
+	var sum float64
+	for _, p := range d.probability {
+		sum += p
+	}
+	if math.Abs(sum-1) > 1e-9 {
+		t.Fatalf("probabilities sum to %v, want 1", sum)
+	}
+	// 40 / 100.055 = 0.399780...
+	if got := d.probability[0] * 100; math.Abs(got-39.978) > 0.01 {
+		t.Fatalf("common probability %.4f, want ~39.978", got)
+	}
+	// Ultra Rare is the first sub-1%% tier with the default weights.
+	if d.probability[7]*100 >= 1 {
+		t.Fatalf("ultra rare probability %.6f should be below 1%%", d.probability[7]*100)
+	}
+	if d.probability[6]*100 <= 1 {
+		t.Fatalf("silver probability %.6f should be above 1%%", d.probability[6]*100)
+	}
+}
+
+func TestMudaeGlobalAnnouncementThreshold(t *testing.T) {
+	withMudaeConfig(t, func(c *settings.MudaeConfig) {
+		c.GlobalAnnounceBelowPercent = 1.0
+		c.GlobalAnnounceBasis = "probability"
+	})
+	if mudaeRollQualifiesGlobal(6) {
+		t.Fatal("silver should not qualify globally")
+	}
+	for _, id := range []int{7, 8, 9, 12, 17} {
+		if !mudaeRollQualifiesGlobal(id) {
+			t.Fatalf("rarity %d should qualify globally", id)
+		}
+	}
+	if mudaeGlobalRepeat() != 2 {
+		t.Fatalf("expected 2 global repeats, got %d", mudaeGlobalRepeat())
+	}
+}
+
+func TestMudaeGlobalAnnouncementWeightBasis(t *testing.T) {
+	withMudaeConfig(t, func(c *settings.MudaeConfig) {
+		c.GlobalAnnounceBelowPercent = 1.0
+		c.GlobalAnnounceBasis = "weight"
+	})
+	// Ultra Rare's raw weight is exactly 1, so "< 1" is false.
+	if mudaeRollQualifiesGlobal(7) {
+		t.Fatal("ultra rare weight 1 should not qualify under a strict weight threshold")
+	}
+	if !mudaeRollQualifiesGlobal(8) {
+		t.Fatal("gold weight 0.7 should qualify under a weight threshold")
+	}
+}
+
+func TestMudaeAnnouncementTemplatesEscalate(t *testing.T) {
+	if len(mudaeRollTemplates) != mudaeRarityCount {
+		t.Fatalf("expected %d template groups, got %d", mudaeRarityCount, len(mudaeRollTemplates))
+	}
+	for id, group := range mudaeRollTemplates {
+		if len(group) < 2 {
+			t.Fatalf("rarity %d has only %d announcement variant(s)", id, len(group))
+		}
+	}
+	common := mudaeFormatAnnouncement(mudaeRollTemplates[0][0], "Häschen", "Phoenix", "Common")
+	if !strings.Contains(common, "Häschen") || !strings.Contains(common, "Phoenix") {
+		t.Fatalf("template placeholders not replaced: %q", common)
+	}
+	omni := strings.Join(mudaeRollTemplates[17], " ")
+	if !strings.Contains(omni, "OMNIVERSAL") || !strings.Contains(omni, "ONLY") {
+		t.Fatalf("omniversal templates should be unmistakable: %q", omni)
+	}
+}
+
+func TestMudaeStrictSourceRejectsBadFiles(t *testing.T) {
+	oldPath := settings.ConfigPath
+	settings.ConfigPath = t.TempDir()
+	t.Cleanup(func() { settings.ConfigPath = oldPath })
+
+	write := func(t *testing.T, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(settings.ConfigPath, "characters.txt"), []byte(body), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	write(t, "Rena\nPhoenix\n")
+	names, err := mudaeStrictSource()
+	if err != nil {
+		t.Fatalf("valid source: %v", err)
+	}
+	if len(names) != 2 || names[0] != "Rena" {
+		t.Fatalf("unexpected source: %+v", names)
+	}
+
+	write(t, "Rena\nrena\n")
+	if _, err := mudaeStrictSource(); err == nil {
+		t.Fatal("expected duplicate rejection")
+	}
+	write(t, "Rena#Broken\n")
+	if _, err := mudaeStrictSource(); err == nil {
+		t.Fatal("expected forbidden-character rejection")
+	}
+	write(t, "")
+	if _, err := mudaeStrictSource(); err == nil {
+		t.Fatal("expected empty-file rejection")
+	}
+}
+
+func TestMudaeRateLimitIsBounded(t *testing.T) {
+	oldMax := mudaeRateMaxEntries
+	mudaeRateMaxEntries = 2
+	t.Cleanup(func() { mudaeRateMaxEntries = oldMax })
+	if mudaeRateLimited("alice", "info", 60) {
+		t.Fatal("first call should pass")
+	}
+	if !mudaeRateLimited("alice", "info", 60) {
+		t.Fatal("second immediate call should be limited")
+	}
+	// Filling beyond the cap resets the map rather than growing forever.
+	_ = mudaeRateLimited("bob", "info", 60)
+	_ = mudaeRateLimited("carol", "info", 60)
+	if mudaeRateLimited("alice", "info", 60) {
+		t.Fatal("map reset should have cleared alice's entry")
+	}
+}
