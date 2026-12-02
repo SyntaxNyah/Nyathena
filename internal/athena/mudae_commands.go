@@ -147,6 +147,24 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeLeaderboard(client, rest)
 	case "achievements", "achievement":
 		cmdMudaeAchievements(client, rest)
+	case "info":
+		cmdMudaeInfo(client, rest)
+	case "waifu":
+		cmdMudaeWaifu(client, rest)
+	case "owner":
+		cmdMudaeOwner(client, rest)
+	case "rarity":
+		cmdMudaeRarity(client, rest)
+	case "history":
+		cmdMudaeHistory(client, rest)
+	case "value":
+		cmdMudaeValue(client, rest)
+	case "serial":
+		cmdMudaeSerial(client, rest)
+	case "active":
+		cmdMudaeActive(client, rest)
+	case "archived":
+		cmdMudaeArchived(client, rest)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":
