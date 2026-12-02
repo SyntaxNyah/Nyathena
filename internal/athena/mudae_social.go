@@ -233,6 +233,10 @@ func cmdMudaeLevel(client *Client, args []string) {
 		base = cfg.LevelUpgradeBaseCost
 	}
 	cost := base * int64(level)
+	if cost <= 0 || cost > 10_000_000 {
+		client.SendServerMessage("[MUDAE] That level cost is out of range.")
+		return
+	}
 	newLevel, err := db.MudaeUpgradeLevel(username, client.Ipid(), id, cost, time.Now().Unix())
 	if err != nil {
 		if err == db.ErrMudaeInsufficientPebbles {

@@ -91,6 +91,9 @@ func MudaeUpgradeLevel(owner, pebbleIPID string, collectibleID, cost, now int64)
 	if cost < 0 {
 		return 0, fmt.Errorf("invalid cost")
 	}
+	if cost > 10_000_000 {
+		return 0, fmt.Errorf("cost is too high")
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return 0, err

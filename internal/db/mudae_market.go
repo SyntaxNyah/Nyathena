@@ -330,6 +330,9 @@ func MudaeCreateFixedListing(seller string, collectibleID, price int64, maxListi
 	if price <= 0 {
 		return 0, fmt.Errorf("price must be positive")
 	}
+	if price > 10_000_000 {
+		return 0, fmt.Errorf("price is too high")
+	}
 	if maxListings <= 0 {
 		maxListings = 20
 	}

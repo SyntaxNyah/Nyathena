@@ -43,6 +43,9 @@ func MudaeCreateAuction(seller string, collectibleID, startingPrice, minIncremen
 	if startingPrice <= 0 {
 		return 0, fmt.Errorf("starting price must be positive")
 	}
+	if startingPrice > 10_000_000 {
+		return 0, fmt.Errorf("starting price is too high")
+	}
 	if minIncrement < 0 {
 		return 0, fmt.Errorf("invalid minimum increment")
 	}
@@ -112,6 +115,9 @@ func MudaeBid(bidder, bidderIPID string, listingID, amount, now int64) (string, 
 	}
 	if amount <= 0 || bidderIPID == "" {
 		return "", 0, fmt.Errorf("invalid bid")
+	}
+	if amount > 10_000_000 {
+		return "", 0, fmt.Errorf("bid is too high")
 	}
 	tx, err := db.Begin()
 	if err != nil {
