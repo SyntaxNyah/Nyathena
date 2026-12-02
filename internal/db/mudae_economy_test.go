@@ -1,0 +1,225 @@
+/* Athena - A server for Attorney Online 2 written in Go
+Copyright (C) 2022 MangosArentLiterature <mango@transmenace.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+
+package db
+
+import (
+	"testing"
+)
+
+func mudaeTestUser(t *testing.T, username, ipid string) {
+	t.Helper()
+	if err := CreateUser(username, []byte("password123"), 0); err != nil {
+		t.Fatalf("CreateUser %s: %v", username, err)
+	}
+	if err := LinkIPIDToUser(username, ipid); err != nil {
+		t.Fatalf("LinkIPIDToUser %s: %v", username, err)
+	}
+}
+
+func mudaeTestCollectible(t *testing.T, username, ipid, charName string, rarityID int, now int64) int64 {
+	t.Helper()
+	char, ok, err := MudaeCharacterByName(charName)
+	if err != nil || !ok {
+		t.Fatalf("character %s: ok=%v err=%v", charName, ok, err)
+	}
+	res, err := MudaeRoll(username, ipid, char.ID, rarityID, 1, 0, 0, 0, false, false, 3, now)
+	if err != nil {
+		t.Fatalf("roll %s: %v", charName, err)
+	}
+	if res.CollectibleID == 0 {
+		t.Fatalf("roll %s did not issue a collectible: %+v", charName, res)
+	}
+	return res.CollectibleID
+}
+
+func TestMudaeFixedListingTransfersOwnershipAndPebbles(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"AliceChar", "BobChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestUser(t, "bob", "ip-bob")
+	if _, err := AddPebbles("ip-bob", 5000); err != nil {
+		t.Fatalf("seed pebbles: %v", err)
+	}
+	cid := mudaeTestCollectible(t, "alice", "ip-alice", "AliceChar", 2, now)
+
+	listingID, err := MudaeCreateFixedListing("alice", cid, 1500, 20, now)
+	if err != nil {
+		t.Fatalf("create listing: %v", err)
+	}
+	res, err := MudaeBuyFixedListing("bob", "ip-bob", listingID, now+1)
+	if err != nil {
+		t.Fatalf("buy listing: %v", err)
+	}
+	if res.Seller != "alice" || res.Buyer != "bob" || res.Price != 1500 {
+		t.Fatalf("unexpected sale result: %+v", res)
+	}
+	c, ok, err := MudaeCollectibleByID(cid)
+	if err != nil || !ok {
+		t.Fatalf("load collectible: ok=%v err=%v", ok, err)
+	}
+	if c.Owner != "bob" || c.State != "owned" {
+		t.Fatalf("ownership/state not transferred: %+v", c)
+	}
+	aliceBalance, _ := GetPebbleBalance("ip-alice")
+	bobBalance, _ := GetPebbleBalance("ip-bob")
+	if aliceBalance != 1500 || bobBalance != 3500 {
+		t.Fatalf("unexpected balances alice=%d bob=%d", aliceBalance, bobBalance)
+	}
+	if _, err := MudaeBuyFixedListing("bob", "ip-bob", listingID, now+2); err == nil {
+		t.Fatal("expected a second purchase of the same listing to fail")
+	}
+}
+
+func TestMudaeDirectTradeRequiresBothConfirmations(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"AliceChar", "BobChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestUser(t, "bob", "ip-bob")
+	aliceItem := mudaeTestCollectible(t, "alice", "ip-alice", "AliceChar", 2, now)
+	bobItem := mudaeTestCollectible(t, "bob", "ip-bob", "BobChar", 2, now)
+
+	tradeID, err := MudaeCreateTrade("alice", "bob", now+3600, now)
+	if err != nil {
+		t.Fatalf("create trade: %v", err)
+	}
+	if err := MudaeTradeOffer(tradeID, "alice", aliceItem); err != nil {
+		t.Fatalf("alice offer: %v", err)
+	}
+	if err := MudaeTradeOffer(tradeID, "bob", bobItem); err != nil {
+		t.Fatalf("bob offer: %v", err)
+	}
+	completed, err := MudaeTradeAccept(tradeID, "alice", now+1)
+	if err != nil {
+		t.Fatalf("alice accept: %v", err)
+	}
+	if completed {
+		t.Fatal("trade completed before both sides confirmed")
+	}
+	completed, err = MudaeTradeAccept(tradeID, "bob", now+2)
+	if err != nil {
+		t.Fatalf("bob accept: %v", err)
+	}
+	if !completed {
+		t.Fatal("trade did not complete after both confirmations")
+	}
+	aliceCollectible, _, _ := MudaeCollectibleByID(aliceItem)
+	bobCollectible, _, _ := MudaeCollectibleByID(bobItem)
+	if aliceCollectible.Owner != "bob" || bobCollectible.Owner != "alice" {
+		t.Fatalf("trade did not swap owners: alice item=%s bob item=%s",
+			aliceCollectible.Owner, bobCollectible.Owner)
+	}
+	if aliceCollectible.State != "owned" || bobCollectible.State != "owned" {
+		t.Fatalf("trade left locks behind: %+v %+v", aliceCollectible, bobCollectible)
+	}
+}
+
+func TestMudaeAuctionRefundsOutbidAndSettles(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"AliceChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestUser(t, "bob", "ip-bob")
+	mudaeTestUser(t, "carol", "ip-carol")
+	for _, ipid := range []string{"ip-bob", "ip-carol"} {
+		if _, err := AddPebbles(ipid, 5000); err != nil {
+			t.Fatalf("seed %s: %v", ipid, err)
+		}
+	}
+	cid := mudaeTestCollectible(t, "alice", "ip-alice", "AliceChar", 2, now)
+	auctionID, err := MudaeCreateAuction("alice", cid, 100, 10, 60, 20, now)
+	if err != nil {
+		t.Fatalf("create auction: %v", err)
+	}
+	if _, _, err := MudaeBid("bob", "ip-bob", auctionID, 100, now+1); err != nil {
+		t.Fatalf("bob bid: %v", err)
+	}
+	prev, prevAmount, err := MudaeBid("carol", "ip-carol", auctionID, 150, now+2)
+	if err != nil {
+		t.Fatalf("carol bid: %v", err)
+	}
+	if prev != "bob" || prevAmount != 100 {
+		t.Fatalf("unexpected previous bid: %q %d", prev, prevAmount)
+	}
+	bobBalance, _ := GetPebbleBalance("ip-bob")
+	carolBalance, _ := GetPebbleBalance("ip-carol")
+	if bobBalance != 5000 {
+		t.Fatalf("bob was not refunded: %d", bobBalance)
+	}
+	if carolBalance != 4850 {
+		t.Fatalf("carol escrow wrong: %d", carolBalance)
+	}
+	settlement, err := MudaeSettleAuction(auctionID, now+120)
+	if err != nil {
+		t.Fatalf("settle: %v", err)
+	}
+	if settlement.NoBids || settlement.Buyer != "carol" || settlement.Price != 150 {
+		t.Fatalf("unexpected settlement: %+v", settlement)
+	}
+	aliceBalance, _ := GetPebbleBalance("ip-alice")
+	if aliceBalance != 150 {
+		t.Fatalf("seller payout wrong: %d", aliceBalance)
+	}
+	c, _, _ := MudaeCollectibleByID(cid)
+	if c.Owner != "carol" || c.State != "owned" {
+		t.Fatalf("auction did not transfer ownership: %+v", c)
+	}
+}
+
+func TestMudaeAHTradeSwapsBothCollectibles(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"AliceChar", "BobChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestUser(t, "bob", "ip-bob")
+	aliceItem := mudaeTestCollectible(t, "alice", "ip-alice", "AliceChar", 2, now)
+	bobItem := mudaeTestCollectible(t, "bob", "ip-bob", "BobChar", 2, now)
+
+	listingID, err := MudaeCreateAHTrade("alice", aliceItem, 0, -1, 20, now)
+	if err != nil {
+		t.Fatalf("create AH trade: %v", err)
+	}
+	offerID, err := MudaeAHOfferCollectible("bob", listingID, bobItem, now+1)
+	if err != nil {
+		t.Fatalf("offer: %v", err)
+	}
+	res, err := MudaeAHAccept("alice", offerID, now+2)
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if res.Seller != "alice" || res.Offerer != "bob" {
+		t.Fatalf("unexpected exchange result: %+v", res)
+	}
+	aliceCollectible, _, _ := MudaeCollectibleByID(aliceItem)
+	bobCollectible, _, _ := MudaeCollectibleByID(bobItem)
+	if aliceCollectible.Owner != "bob" || bobCollectible.Owner != "alice" {
+		t.Fatalf("AH trade did not swap owners: alice item=%s bob item=%s",
+			aliceCollectible.Owner, bobCollectible.Owner)
+	}
+	if aliceCollectible.State != "owned" || bobCollectible.State != "owned" {
+		t.Fatalf("AH trade left locks behind: %+v %+v", aliceCollectible, bobCollectible)
+	}
+}
