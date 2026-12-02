@@ -46,6 +46,9 @@ func initMudae(conf *settings.Config) {
 			logger.LogErrorf("MUDAE: startup sync failed, rolling disabled: %s", status.Message)
 		}
 	}()
+	if conf.AuctionSweepSeconds > 0 {
+		go mudaeAuctionSweepLoop(time.Duration(conf.AuctionSweepSeconds) * time.Second)
+	}
 }
 
 // mudaeStartupSync is separated for tests and admin commands.

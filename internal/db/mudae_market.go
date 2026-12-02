@@ -182,6 +182,82 @@ func MudaeListingCount(listingType, query string) (int64, error) {
 	return n, err
 }
 
+// MudaeAllActiveListings returns every active listing type in one page.
+func MudaeAllActiveListings(offset, limit int) ([]MudaeListing, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	rows, err := db.Query(mudaeListingSelect+`
+		WHERE l.STATUS = 'active' ORDER BY l.ID ASC LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeListing
+	for rows.Next() {
+		l, err := scanMudaeListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// MudaeAllActiveListingCount returns the number of active listings of any type.
+func MudaeAllActiveListingCount() (int64, error) {
+	var n int64
+	err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_LISTINGS WHERE STATUS = 'active'`).Scan(&n)
+	return n, err
+}
+
+// MudaeSearchAllListings searches every active listing type by character name.
+func MudaeSearchAllListings(query string, offset, limit int) ([]MudaeListing, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	escaped := strings.ReplaceAll(query, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
+	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
+	like := "%" + strings.ToLower(escaped) + "%"
+	rows, err := db.Query(mudaeListingSelect+`
+		WHERE l.STATUS = 'active' AND ch.NAME_LOWER LIKE ? ESCAPE '\'
+		ORDER BY l.ID ASC LIMIT ? OFFSET ?`, like, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeListing
+	for rows.Next() {
+		l, err := scanMudaeListing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// MudaeSearchAllListingCount counts active listings matching a character name.
+func MudaeSearchAllListingCount(query string) (int64, error) {
+	escaped := strings.ReplaceAll(query, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
+	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
+	like := "%" + strings.ToLower(escaped) + "%"
+	var n int64
+	err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_LISTINGS l
+		JOIN MUDAE_COLLECTIBLES c ON c.ID = l.COLLECTIBLE_ID
+		JOIN MUDAE_CHARACTERS ch ON ch.ID = c.CHAR_ID
+		WHERE l.STATUS = 'active' AND ch.NAME_LOWER LIKE ? ESCAPE '\'`, like).Scan(&n)
+	return n, err
+}
+
 // MudaeTransaction is one ownership history row.
 type MudaeTransaction struct {
 	ID              int64

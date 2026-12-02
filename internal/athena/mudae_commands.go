@@ -111,6 +111,18 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeListings(client)
 	case "unlist":
 		cmdMudaeUnlist(client, rest)
+	case "ah", "auctionhouse":
+		cmdMudaeAH(client, rest)
+	case "auction":
+		cmdMudaeAuction(client, rest)
+	case "bid":
+		cmdMudaeBid(client, rest)
+	case "auctions":
+		cmdMudaeAuctions(client, rest)
+	case "auctioninfo":
+		cmdMudaeAuctionInfo(client, rest)
+	case "cancelauction":
+		cmdMudaeCancelAuction(client, rest)
 	case "sales":
 		cmdMudaeTransactionsHistory(client, "from", "sales")
 	case "purchases":
