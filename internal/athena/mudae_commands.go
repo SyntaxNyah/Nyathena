@@ -56,8 +56,24 @@ func cmdMudae(client *Client, args []string, usage string) {
 		client.SendServerMessage("Too many arguments.\n" + usage)
 		return
 	}
+	for _, arg := range args {
+		if len(arg) > 256 {
+			client.SendServerMessage("Argument is too long.\n" + usage)
+			return
+		}
+	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	rest := args[1:]
+	switch sub {
+	case "info", "waifu", "owner", "rarity", "history", "value", "serial",
+		"active", "archived", "leaderboard", "leaderboards", "lb",
+		"achievements", "achievement", "franchises", "franchise",
+		"popularity", "popular", "trades", "tradehistory", "battle", "compare", "count":
+		if mudaeRateLimited(mudaeAccountName(client), "info", mudaeInfoRateLimit()) {
+			client.SendServerMessage("[MUDAE] Please wait a moment before using that command again.")
+			return
+		}
+	}
 	switch sub {
 	case "roll":
 		cmdMudaeRoll(client)

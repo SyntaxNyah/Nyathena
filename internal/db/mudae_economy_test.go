@@ -223,3 +223,74 @@ func TestMudaeAHTradeSwapsBothCollectibles(t *testing.T) {
 		t.Fatalf("AH trade left locks behind: %+v %+v", aliceCollectible, bobCollectible)
 	}
 }
+func TestMudaeAdminGrantHonoursSupplyAndExceptionFlag(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"Rena"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	char, ok, err := MudaeCharacterByName("Rena")
+	if err != nil || !ok {
+		t.Fatalf("Rena lookup: ok=%v err=%v", ok, err)
+	}
+	id, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin", true, now)
+	if err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	c, _, _ := MudaeCollectibleByID(id)
+	if !c.FirstEdition {
+		t.Fatal("first normal admin grant should be First Edition")
+	}
+	if _, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin", true, now); err == nil {
+		t.Fatal("expected sold-out grant to fail")
+	}
+	exceptionID, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin_exception", false, now)
+	if err != nil {
+		t.Fatalf("exception grant: %v", err)
+	}
+	exception, _, _ := MudaeCollectibleByID(exceptionID)
+	if exception.FirstEdition {
+		t.Fatal("exception grant must not be First Edition")
+	}
+	supply, _ := MudaeSupplyFor(char.ID, 17, 1)
+	if supply.TotalIssued != 1 || supply.CurrentExisting != 1 {
+		t.Fatalf("exception grant touched supply: %+v", supply)
+	}
+	if _, err := MudaeAdminRemove(exceptionID, "tester", now); err != nil {
+		t.Fatalf("remove exception: %v", err)
+	}
+	supply, _ = MudaeSupplyFor(char.ID, 17, 1)
+	if supply.TotalIssued != 1 {
+		t.Fatalf("exception removal restored lifetime issuance: %+v", supply)
+	}
+}
+
+func TestMudaeFranchiseProgressCountsOwnedCharacters(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"Rena", "Phoenix"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	rena, ok, _ := MudaeCharacterByName("Rena")
+	if !ok {
+		t.Fatal("Rena not found")
+	}
+	phoenix, ok, _ := MudaeCharacterByName("Phoenix")
+	if !ok {
+		t.Fatal("Phoenix not found")
+	}
+	if err := MudaeReplaceFranchises(map[string][]int{"Ace Attorney": {rena.ID, phoenix.ID}}); err != nil {
+		t.Fatalf("franchises: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestCollectible(t, "alice", "ip-alice", "Rena", 0, now)
+	progress, err := MudaeFranchiseProgress("alice")
+	if err != nil {
+		t.Fatalf("progress: %v", err)
+	}
+	counts := progress["Ace Attorney"]
+	if counts[0] != 1 || counts[1] != 2 {
+		t.Fatalf("unexpected franchise progress: %+v", counts)
+	}
+}
