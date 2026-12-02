@@ -143,6 +143,10 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeTrades(client)
 	case "tradehistory":
 		cmdMudaeTradeHistory(client)
+	case "leaderboard", "leaderboards", "lb":
+		cmdMudaeLeaderboard(client, rest)
+	case "achievements", "achievement":
+		cmdMudaeAchievements(client, rest)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":

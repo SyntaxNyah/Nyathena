@@ -95,6 +95,9 @@ func cmdMudaeRoll(client *Client) {
 		return
 	}
 	mudaeAnnounceRoll(client, res)
+	if !res.SoldOut {
+		mudaeEvaluateAchievementsAccount(elig.Username, res.RarityID, res.MaxSupply, "roll")
+	}
 
 	// A short direct confirmation keeps the roller informed even if their area
 	// is quiet. It is not a second roll announcement; the OOC line above is the

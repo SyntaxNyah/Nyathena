@@ -217,6 +217,8 @@ func cmdMudaeAHTradeAccept(client *Client, args []string) {
 		res.Seller, res.Offerer,
 		strings.ToUpper(mudaeRarity(res.SellerRarity).Name), res.SellerCharacter,
 		strings.ToUpper(mudaeRarity(res.OffererRarity).Name), res.OffererCharacter)
+	mudaeEvaluateAchievementsAccount(res.Seller, res.SellerRarity, 0, "trade")
+	mudaeEvaluateAchievementsAccount(res.Offerer, res.OffererRarity, 0, "trade")
 	if client.Area() != nil {
 		sendAreaServerMessage(client.Area(), msg)
 	}

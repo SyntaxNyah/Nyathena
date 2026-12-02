@@ -43,6 +43,7 @@ func mudaeSweepAuctions() {
 		mudaeNotifyAccount(s.Buyer, fmt.Sprintf(
 			"[MUDAE AH] You won %s %s (#%d) for %d Pebbles in auction #%d.",
 			strings.ToUpper(rarity.Name), s.CharacterName, s.CollectibleID, s.Price, s.ListingID))
+		mudaeEvaluateAchievementsAccount(s.Buyer, s.RarityID, 0, "completion")
 	}
 	for _, err := range errs {
 		logger.LogErrorf("MUDAE auction sweep: %v", err)

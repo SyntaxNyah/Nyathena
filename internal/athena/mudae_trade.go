@@ -220,6 +220,8 @@ func cmdMudaeAccept(client *Client, args []string) {
 	}
 	msg := fmt.Sprintf("[MUDAE] Trade #%d completed between %s and %s: %s.",
 		tradeID, t.Initiator, t.Target, strings.Join(names, " ↔ "))
+	mudaeEvaluateAchievementsAccount(t.Initiator, -1, 0, "trade")
+	mudaeEvaluateAchievementsAccount(t.Target, -1, 0, "trade")
 	if client.Area() != nil {
 		sendAreaServerMessage(client.Area(), msg)
 	}

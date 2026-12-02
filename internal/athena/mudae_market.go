@@ -194,6 +194,7 @@ func cmdMudaeBuyListing(client *Client, listingID int64) {
 		return
 	}
 	rarity := mudaeRarity(res.RarityID)
+	mudaeEvaluateAchievementsAccount(username, res.RarityID, 0, "completion")
 	msg := fmt.Sprintf("[MUDAE MARKET] %s purchased %s %s from %s for %d Pebbles!",
 		username, strings.ToUpper(rarity.Name), res.CharacterName, res.Seller, res.Price)
 	if client.Area() != nil {
