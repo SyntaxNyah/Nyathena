@@ -1729,6 +1729,7 @@ daily_reward = 50
 weekly_reward = 300
 daily_cooldown_hours = 20
 weekly_cooldown_hours = 168
+level_upgrade_base_cost = 500
 
 # Optional pity. Pity never bypasses supply or availability.
 pity_enabled = false

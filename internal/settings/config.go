@@ -389,10 +389,11 @@ type MudaeConfig struct {
 	ShowcaseUpgradeCosts []int64 `toml:"showcase_upgrade_costs"`
 
 	// Pebble rewards. These use the existing Nyathena Pebble ledger.
-	DailyReward         int64 `toml:"daily_reward"`
-	WeeklyReward        int64 `toml:"weekly_reward"`
-	DailyCooldownHours  int   `toml:"daily_cooldown_hours"`
-	WeeklyCooldownHours int   `toml:"weekly_cooldown_hours"`
+	DailyReward          int64 `toml:"daily_reward"`
+	WeeklyReward         int64 `toml:"weekly_reward"`
+	DailyCooldownHours   int   `toml:"daily_cooldown_hours"`
+	WeeklyCooldownHours  int   `toml:"weekly_cooldown_hours"`
+	LevelUpgradeBaseCost int64 `toml:"level_upgrade_base_cost"`
 
 	// Pity is optional and never bypasses supply or availability.
 	PityEnabled   bool `toml:"pity_enabled"`
@@ -486,6 +487,7 @@ func DefaultMudaeConfig() MudaeConfig {
 		WeeklyReward:               300,
 		DailyCooldownHours:         20,
 		WeeklyCooldownHours:        168,
+		LevelUpgradeBaseCost:       500,
 		PityEnabled:                false,
 		PityEpic:                   500,
 		PityLegendary:              2500,

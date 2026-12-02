@@ -169,6 +169,16 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeArchived(client, rest)
 	case "franchises", "franchise":
 		cmdMudaeFranchises(client, rest)
+	case "battle":
+		cmdMudaeBattle(client, rest)
+	case "compare":
+		cmdMudaeCompare(client, rest)
+	case "vote":
+		cmdMudaeVote(client, rest)
+	case "popularity", "popular":
+		cmdMudaePopularity(client)
+	case "level":
+		cmdMudaeLevel(client, rest)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":
