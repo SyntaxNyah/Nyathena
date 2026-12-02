@@ -34,6 +34,12 @@ type mudaeEligibility struct {
 	Reason    string
 }
 
+// mudaeLoginRequiredMessage is the single gate message used by every MUDAE
+// command except help.
+func mudaeLoginRequiredMessage() string {
+	return "You must be logged into an AO account to use MUDAE. Use /register or /login first.\nOnly /mudae help and /help mudae are available while logged out."
+}
+
 // mudaeCheckEligibility resolves the account and its accumulated playtime.
 // Playtime is account-linked and includes the current live session, matching
 // /profile and /playtime top.

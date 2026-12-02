@@ -19,9 +19,14 @@ number is configurable; the defaults reproduce the intended rules.
 ## Eligibility
 
 Players must be logged into an AO account with at least **72 hours of
-accumulated playtime**. Anonymous connections cannot roll, trade, buy or use the
-auction house. Help is always available. Playtime is account-linked and survives
-reconnects and restarts.
+accumulated playtime** to perform actions: rolling, bidding, buying, selling,
+trading, gifting, shop purchases and showcase edits. Playtime is account-linked
+and survives reconnects and restarts.
+
+Logged-out players can still **look**: `/mudae help`, `/help mudae`, pool
+lookups, character information, the market, auction board, auction details,
+leaderboards and other public read-only views. They cannot bid or otherwise
+interact until they log in.
 
 The standard ineligible message is:
 

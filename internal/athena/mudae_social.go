@@ -192,10 +192,6 @@ func cmdMudaePopularity(client *Client) {
 
 // cmdMudaeLevel views or upgrades a collectible's cosmetic level.
 func cmdMudaeLevel(client *Client, args []string) {
-	username, ok := mudaeRequireAccount(client)
-	if !ok {
-		return
-	}
 	if len(args) == 0 || len(args) > 2 {
 		client.SendServerMessage("Usage: /mudae level <collectible_id> [upgrade]")
 		return
@@ -222,6 +218,10 @@ func cmdMudaeLevel(client *Client, args []string) {
 	}
 	if !strings.EqualFold(args[1], "upgrade") {
 		client.SendServerMessage("Usage: /mudae level <collectible_id> [upgrade]")
+		return
+	}
+	username, ok := mudaeRequireAccount(client)
+	if !ok {
 		return
 	}
 	if !strings.EqualFold(c.Owner, username) {

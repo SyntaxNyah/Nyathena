@@ -49,12 +49,12 @@ func cmdMudaeRoll(client *Client) {
 		client.SendServerMessage("MUDAE is not enabled on this server.")
 		return
 	}
-	if !mudaeReady.Load() {
-		client.SendServerMessage("[MUDAE] MUDAE is still preparing its character database. Try again in a moment.")
-		return
-	}
 	elig, ok := mudaeRequireEligible(client)
 	if !ok {
+		return
+	}
+	if !mudaeReady.Load() {
+		client.SendServerMessage("[MUDAE] MUDAE is still preparing its character database. Try again in a moment.")
 		return
 	}
 	character, hasCharacter := mudaeRandomCharacter()

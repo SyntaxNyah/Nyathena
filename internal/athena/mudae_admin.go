@@ -29,6 +29,10 @@ import (
 // cmdMudaeAdmin is the permission-gated administrative surface. Every
 // successful action is written to MUDAE_ADMIN_LOG with the actor and timestamp.
 func cmdMudaeAdmin(client *Client, args []string) {
+	if mudaeAccountName(client) == "" {
+		client.SendServerMessage(mudaeLoginRequiredMessage())
+		return
+	}
 	if !permissions.HasPermission(client.Perms(), permissions.PermissionField["ADMIN"]) {
 		client.SendServerMessage("You do not have permission to use MUDAE admin commands.")
 		return

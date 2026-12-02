@@ -170,6 +170,35 @@ func TestMudaeRateLimitIsBounded(t *testing.T) {
 		t.Fatal("map reset should have cleared alice's entry")
 	}
 }
+func TestMudaeRequiresLoginForActionsButNotHelp(t *testing.T) {
+	withMudaeConfig(t, nil)
+
+	conn := &captureConn{}
+	client := &Client{conn: conn, uid: 1, ipid: "ip-logged-out", char: -1, jailAreaID: -1}
+	cmdMudae(client, []string{"bid", "1", "10"}, "usage")
+	if out := conn.String(); !strings.Contains(out, "logged into an AO account") {
+		t.Fatalf("bidding should require login, got:\n%s", out)
+	}
+
+	conn2 := &captureConn{}
+	client2 := &Client{conn: conn2, uid: 2, ipid: "ip-logged-out-2", char: -1, jailAreaID: -1}
+	cmdMudae(client2, []string{"help"}, "usage")
+	out := conn2.String()
+	if !strings.Contains(out, "MUDAE Commands") {
+		t.Fatalf("help should remain available while logged out, got:\n%s", out)
+	}
+	if strings.Contains(out, "logged into an AO account to use MUDAE") {
+		t.Fatalf("help was incorrectly gated:\n%s", out)
+	}
+
+	conn3 := &captureConn{}
+	client3 := &Client{conn: conn3, uid: 3, ipid: "ip-logged-out-3", char: -1, jailAreaID: -1}
+	cmdMudae(client3, []string{"roll"}, "usage")
+	if out := conn3.String(); !strings.Contains(out, "logged into an AO account") {
+		t.Fatalf("rolling should require login, got:\n%s", out)
+	}
+}
+
 func TestMudaeSubOnePercentAnnouncementIsGlobalTwice(t *testing.T) {
 	withMudaeConfig(t, func(c *settings.MudaeConfig) {
 		c.AnnounceArea = true

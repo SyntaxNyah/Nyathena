@@ -43,6 +43,7 @@ func renderMudaeHelp(client *Client, page int) string {
 	sb.WriteString("\n🎴 MUDAE Commands\n")
 	sb.WriteString("You need an AO account with at least 72 hours of accumulated playtime to start playing MUDAE.\n")
 	sb.WriteString("Once eligible, you can roll once every 12 hours. MUDAE never affects normal AO gameplay.\n")
+	sb.WriteString("Logged-out players can browse pools, market and auction boards; bidding, rolling, buying and other actions require a signed-in account.\n")
 	sb.WriteString(fmt.Sprintf("Page %d/%d\n", page, mudaeHelpPageCount))
 	switch page {
 	case 1:

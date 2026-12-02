@@ -64,6 +64,10 @@ func cmdMudae(client *Client, args []string, usage string) {
 	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	rest := args[1:]
+	// Viewing is public. Actions (roll, bid, buy, trade, sell, gift, showcase
+	// edits, shop purchases, etc.) enforce mudaeRequireAccount /
+	// mudaeRequireEligible in their own handlers, so a logged-out player can
+	// inspect the board and pools but cannot interact.
 	switch sub {
 	case "info", "waifu", "owner", "rarity", "history", "value", "serial",
 		"active", "archived", "leaderboard", "leaderboards", "lb",
@@ -304,6 +308,10 @@ func cmdMudaeClaim(client *Client, kind string) {
 // cmdMudaeAdminSync is the admin-facing sync command. Full admin commands live
 // in mudae_admin.go; this early entry point keeps startup diagnostics usable.
 func cmdMudaeAdminSync(client *Client, args []string) {
+	if mudaeAccountName(client) == "" {
+		client.SendServerMessage(mudaeLoginRequiredMessage())
+		return
+	}
 	if !permissions.HasPermission(client.Perms(), permissions.PermissionField["ADMIN"]) {
 		client.SendServerMessage("You do not have permission to use that command.")
 		return
