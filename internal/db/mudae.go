@@ -230,13 +230,6 @@ func initMudaeSchema() error {
 			PRIMARY KEY (USERNAME, MILESTONE)
 		)`,
 
-		`CREATE TABLE IF NOT EXISTS MUDAE_CLAIMS(
-			USERNAME TEXT    NOT NULL,
-			KIND     TEXT    NOT NULL,
-			LAST_AT  INTEGER NOT NULL DEFAULT 0,
-			PRIMARY KEY (USERNAME, KIND)
-		)`,
-
 		`CREATE TABLE IF NOT EXISTS MUDAE_SHOWCASE(
 			USERNAME       TEXT    NOT NULL,
 			POSITION       INTEGER NOT NULL,
@@ -860,98 +853,6 @@ func MudaeLogAdmin(actor, action, target, details string, at int64) error {
 		(ACTOR, ACTION, TARGET, DETAILS, CREATED_AT)
 		VALUES(?, ?, ?, ?, ?)`, actor, action, target, details, at)
 	return err
-}
-
-// MudaeTransferPebbles atomically moves Pebbles between two IPIDs. Both rows
-// are created on demand. The sender balance cannot go negative and the
-// recipient balance is capped.
-func MudaeTransferPebbles(fromIPID, toIPID string, amount int64) (int64, error) {
-	if db == nil {
-		return 0, fmt.Errorf("database unavailable")
-	}
-	if amount <= 0 {
-		return 0, fmt.Errorf("amount must be positive")
-	}
-	if fromIPID == "" || toIPID == "" || fromIPID == toIPID {
-		return 0, fmt.Errorf("invalid transfer")
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback() //nolint:errcheck
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, fromIPID); err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, toIPID); err != nil {
-		return 0, err
-	}
-	var senderBalance int64
-	if err := tx.QueryRow(`SELECT BALANCE FROM PEBBLES WHERE IPID = ?`, fromIPID).Scan(&senderBalance); err != nil {
-		return 0, err
-	}
-	if senderBalance < amount {
-		return senderBalance, ErrMudaeInsufficientPebbles
-	}
-	var recipientBalance int64
-	if err := tx.QueryRow(`SELECT BALANCE FROM PEBBLES WHERE IPID = ?`, toIPID).Scan(&recipientBalance); err != nil {
-		return 0, err
-	}
-	if recipientBalance+amount > MaxPebbleBalance {
-		return 0, fmt.Errorf("recipient balance cap reached")
-	}
-	if _, err := tx.Exec(`UPDATE PEBBLES SET BALANCE = BALANCE - ? WHERE IPID = ?`, amount, fromIPID); err != nil {
-		return 0, err
-	}
-	newRecipient := recipientBalance + amount
-	if _, err := tx.Exec(`UPDATE PEBBLES SET BALANCE = ? WHERE IPID = ?`, newRecipient, toIPID); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return senderBalance - amount, nil
-}
-
-func MudaeClaimReward(username, kind string, cooldownSeconds, now int64, pebbleIPID string, amount int64) (bool, int64, int64, error) {
-	if db == nil {
-		return false, 0, 0, fmt.Errorf("database unavailable")
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return false, 0, 0, err
-	}
-	defer tx.Rollback() //nolint:errcheck
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_CLAIMS(USERNAME, KIND, LAST_AT) VALUES(?, ?, 0)`,
-		username, kind); err != nil {
-		return false, 0, 0, err
-	}
-	var last int64
-	if err := tx.QueryRow(`SELECT LAST_AT FROM MUDAE_CLAIMS WHERE USERNAME = ? AND KIND = ?`,
-		username, kind).Scan(&last); err != nil {
-		return false, 0, 0, err
-	}
-	if cooldownSeconds > 0 && last > 0 && now < last+cooldownSeconds {
-		return false, last + cooldownSeconds - now, 0, nil
-	}
-	if _, err := tx.Exec(`UPDATE MUDAE_CLAIMS SET LAST_AT = ? WHERE USERNAME = ? AND KIND = ?`,
-		now, username, kind); err != nil {
-		return false, 0, 0, err
-	}
-	var balance int64
-	if amount > 0 && pebbleIPID != "" {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, pebbleIPID); err != nil {
-			return false, 0, 0, err
-		}
-		if err := tx.QueryRow(`UPDATE PEBBLES SET BALANCE = MIN(BALANCE + ?, ?)
-			WHERE IPID = ? RETURNING BALANCE`, amount, MaxPebbleBalance, pebbleIPID).Scan(&balance); err != nil {
-			return false, 0, 0, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return false, 0, 0, err
-	}
-	return true, 0, balance, nil
 }
 
 // MudaeRoll performs one fully atomic roll. It reserves the cooldown, checks

@@ -1750,11 +1750,7 @@ showcase_base_slots = 3
 showcase_capacities = [3, 4, 5, 6, 7, 8, 9, 10, 12, 15]
 showcase_upgrade_costs = [500, 1000, 1750, 2750, 4000, 5500, 7500, 12000, 20000]
 
-# MUDAE uses the existing Pebble ledger.
-daily_reward = 50
-weekly_reward = 300
-daily_cooldown_hours = 20
-weekly_cooldown_hours = 168
+# MUDAE uses the existing Pebble ledger for level upgrades and shop costs.
 level_upgrade_base_cost = 500
 
 # Optional pity. Pity never bypasses supply or availability.

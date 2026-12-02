@@ -31,7 +31,7 @@ func registerMudaeCommands() {
 	RegisterCommand("mudae", Command{
 		handler:    cmdMudae,
 		minArgs:    0,
-		usage:      "Usage: /mudae [roll|balance|daily|weekly|pool|supply|help|sync|...]",
+		usage:      "Usage: /mudae [roll|balance|pool|supply|who|help|...]",
 		desc:       "MUDAE character collection: roll, collect, showcase, trade, auction and sell characters.",
 		reqPerms:   permissions.PermissionField["NONE"],
 		mudaeCmd:   true,
@@ -64,12 +64,12 @@ func cmdMudae(client *Client, args []string, usage string) {
 	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	rest := args[1:]
-	// Viewing is public. Actions (roll, bid, buy, trade, sell, gift, showcase
+	// Viewing is public. Actions (roll, bid, buy, trade, sell, showcase
 	// edits, shop purchases, etc.) enforce mudaeRequireAccount /
 	// mudaeRequireEligible in their own handlers, so a logged-out player can
 	// inspect the board and pools but cannot interact.
 	switch sub {
-	case "info", "waifu", "owner", "rarity", "history", "value", "serial",
+	case "info", "waifu", "owner", "owners", "who", "holders", "rarity", "history", "value", "serial",
 		"active", "archived", "leaderboard", "leaderboards", "lb",
 		"achievements", "achievement", "franchises", "franchise",
 		"popularity", "popular", "trades", "tradehistory", "battle", "compare", "count":
@@ -87,10 +87,6 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeBalance(client)
 	case "richest":
 		cmdMudaeRichest(client)
-	case "daily":
-		cmdMudaeClaim(client, "daily")
-	case "weekly":
-		cmdMudaeClaim(client, "weekly")
 	case "collection":
 		cmdMudaeCollection(client, rest)
 	case "inventory":
@@ -119,8 +115,6 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeShowcase(client, rest)
 	case "give", "transfer":
 		cmdMudaeGive(client, rest)
-	case "gift":
-		cmdMudaeGift(client, rest)
 	case "shop":
 		cmdMudaeShop(client, rest)
 	case "buy":
@@ -175,7 +169,7 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeInfo(client, rest)
 	case "waifu":
 		cmdMudaeWaifu(client, rest)
-	case "owner":
+	case "owner", "owners", "who", "holders":
 		cmdMudaeOwner(client, rest)
 	case "rarity":
 		cmdMudaeRarity(client, rest)
@@ -240,8 +234,8 @@ func mudaePrintIntro(client *Client) {
 	}
 	sb.WriteString("\n  /mudae roll — roll a character\n")
 	sb.WriteString("  /mudae pool <character> [rarity] — check remaining lifetime supply\n")
+	sb.WriteString("  /mudae who <character> [rarity] — see who owns each variation\n")
 	sb.WriteString("  /mudae balance — Pebbles balance\n")
-	sb.WriteString("  /mudae daily · /mudae weekly — claim rewards\n")
 	sb.WriteString("  /mudae help — full command list\n")
 	sb.WriteString("\n  You need 72 hours of accumulated AO playtime to play. MUDAE does not affect normal AO gameplay.")
 	client.SendServerMessage(sb.String())
@@ -259,50 +253,6 @@ func cmdMudaeBalance(client *Client) {
 		return
 	}
 	client.SendServerMessage(fmt.Sprintf("[MUDAE] %s — %d Pebbles.", username, bal))
-}
-
-// cmdMudaeClaim handles /mudae daily and /mudae weekly. The reservation and
-// the Pebble credit happen in one transaction.
-func cmdMudaeClaim(client *Client, kind string) {
-	if _, ok := mudaeRequireEligible(client); !ok {
-		return
-	}
-	username := mudaeAccountName(client)
-	cfg := mudaeCfg()
-	if cfg == nil {
-		return
-	}
-	var amount, cooldown int64
-	var label string
-	switch kind {
-	case "daily":
-		amount = cfg.DailyReward
-		cooldown = mudaeHoursToSeconds(cfg.DailyCooldownHours)
-		label = "Daily"
-	case "weekly":
-		amount = cfg.WeeklyReward
-		cooldown = mudaeHoursToSeconds(cfg.WeeklyCooldownHours)
-		label = "Weekly"
-	default:
-		client.SendServerMessage("Unknown reward.")
-		return
-	}
-	if amount <= 0 {
-		client.SendServerMessage("[MUDAE] That reward is disabled.")
-		return
-	}
-	claimed, remaining, balance, err := db.MudaeClaimReward(username, kind, cooldown, time.Now().Unix(), client.Ipid(), amount)
-	if err != nil {
-		client.SendServerMessage("[MUDAE] Could not claim that reward. Please try again later.")
-		return
-	}
-	if !claimed {
-		client.SendServerMessage(fmt.Sprintf("[MUDAE] %s reward already claimed. Try again in %s.",
-			label, formatCooldownRemaining(remaining)))
-		return
-	}
-	client.SendServerMessage(fmt.Sprintf("[MUDAE] %s reward: +%d Pebbles. Balance: %d.",
-		label, amount, balance))
 }
 
 // cmdMudaeAdminSync is the admin-facing sync command. Full admin commands live

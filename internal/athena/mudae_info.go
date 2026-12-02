@@ -60,14 +60,25 @@ func cmdMudaeWaifu(client *Client, args []string) {
 	cmdMudaeInfo(client, args)
 }
 
-// cmdMudaeOwner lists current owners of a character.
+// cmdMudaeOwner lists current owners of a character. An optional rarity
+// filters the result, e.g. /mudae who Rena gold.
 func cmdMudaeOwner(client *Client, args []string) {
 	if len(args) == 0 {
-		client.SendServerMessage("Usage: /mudae owner <character>")
+		client.SendServerMessage("Usage: /mudae who <character> [rarity] (example: /mudae who Rena gold)")
 		return
 	}
 	name := strings.TrimSpace(strings.Join(args, " "))
+	rarityID := -1
 	char, found := mudaeFindCharacter(name)
+	if !found {
+		var ok bool
+		name, rarityID, ok = parseMudaeWhoArgs(args)
+		if !ok {
+			client.SendServerMessage("Usage: /mudae who <character> [rarity] (example: /mudae who Rena gold)")
+			return
+		}
+		char, found = mudaeFindCharacter(name)
+	}
 	if !found {
 		client.SendServerMessage(fmt.Sprintf("[MUDAE] No single character matched %q.", name))
 		return
@@ -77,8 +88,21 @@ func cmdMudaeOwner(client *Client, args []string) {
 		client.SendServerMessage("[MUDAE] Could not read owners.")
 		return
 	}
+	if rarityID >= 0 {
+		filtered := owners[:0]
+		for _, c := range owners {
+			if c.RarityID == rarityID {
+				filtered = append(filtered, c)
+			}
+		}
+		owners = filtered
+	}
+	label := mudaeCharLabel(char.Name, char.Status)
+	if rarityID >= 0 {
+		label = strings.ToUpper(mudaeRarity(rarityID).Name) + " " + label
+	}
 	if len(owners) == 0 {
-		client.SendServerMessage(fmt.Sprintf("[MUDAE] Nobody currently owns %s.", mudaeCharLabel(char.Name, char.Status)))
+		client.SendServerMessage(fmt.Sprintf("[MUDAE] Nobody currently owns %s.", label))
 		return
 	}
 	limit := 30
@@ -86,7 +110,7 @@ func cmdMudaeOwner(client *Client, args []string) {
 		owners = owners[:limit]
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s:\n", mudaeCharLabel(char.Name, char.Status)))
+	sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s:\n", label))
 	for _, c := range owners {
 		sb.WriteString("  " + mudaeCollectibleLine(c) + " — " + c.Owner + "\n")
 	}

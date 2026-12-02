@@ -391,11 +391,7 @@ type MudaeConfig struct {
 	ShowcaseCapacities   []int   `toml:"showcase_capacities"`
 	ShowcaseUpgradeCosts []int64 `toml:"showcase_upgrade_costs"`
 
-	// Pebble rewards. These use the existing Nyathena Pebble ledger.
-	DailyReward          int64 `toml:"daily_reward"`
-	WeeklyReward         int64 `toml:"weekly_reward"`
-	DailyCooldownHours   int   `toml:"daily_cooldown_hours"`
-	WeeklyCooldownHours  int   `toml:"weekly_cooldown_hours"`
+	// Pebble costs. MUDAE uses the existing Nyathena Pebble ledger.
 	LevelUpgradeBaseCost int64 `toml:"level_upgrade_base_cost"`
 
 	// Pity is optional and never bypasses supply or availability.
@@ -486,10 +482,6 @@ func DefaultMudaeConfig() MudaeConfig {
 		ShowcaseBaseSlots:          3,
 		ShowcaseCapacities:         append([]int(nil), DefaultMudaeShowcaseCapacities...),
 		ShowcaseUpgradeCosts:       append([]int64(nil), DefaultMudaeShowcaseUpgradeCosts...),
-		DailyReward:                50,
-		WeeklyReward:               300,
-		DailyCooldownHours:         20,
-		WeeklyCooldownHours:        168,
 		LevelUpgradeBaseCost:       500,
 		PityEnabled:                false,
 		PityEpic:                   500,

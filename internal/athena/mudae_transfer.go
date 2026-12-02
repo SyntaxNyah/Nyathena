@@ -18,7 +18,6 @@ package athena
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -85,51 +84,4 @@ func cmdMudaeGive(client *Client, args []string) {
 	}
 	mudaeNotifyAccount(target, fmt.Sprintf("[MUDAE] %s transferred %s %s (#%d) to you.",
 		mudaeDisplayName(client), strings.ToUpper(rarity.Name), collectible.CharacterName, id))
-}
-
-// cmdMudaeGift handles /mudae gift <account> <amount>. Currency and ownership
-// updates are one transaction.
-func cmdMudaeGift(client *Client, args []string) {
-	if len(args) != 2 {
-		client.SendServerMessage("Usage: /mudae gift <account> <amount>")
-		return
-	}
-	elig, ok := mudaeRequireEligible(client)
-	if !ok {
-		return
-	}
-	target, err := mudaeResolveAccount(args[0])
-	if err != nil {
-		client.SendServerMessage("[MUDAE] No such account.")
-		return
-	}
-	if strings.EqualFold(target, elig.Username) {
-		client.SendServerMessage("[MUDAE] You cannot gift Pebbles to yourself.")
-		return
-	}
-	amount, err := strconv.ParseInt(args[1], 10, 64)
-	if err != nil || amount <= 0 {
-		client.SendServerMessage("Invalid amount.")
-		return
-	}
-	if amount > 10_000_000 {
-		client.SendServerMessage("Amount is too large.")
-		return
-	}
-	targetIPID := mudaeAccountIPID(target)
-	if targetIPID == "" {
-		client.SendServerMessage("[MUDAE] That account has never linked a game connection, so it cannot receive Pebbles yet.")
-		return
-	}
-	newBalance, err := db.MudaeTransferPebbles(client.Ipid(), targetIPID, amount)
-	if err != nil {
-		if err == db.ErrMudaeInsufficientPebbles {
-			client.SendServerMessage(fmt.Sprintf("[MUDAE] You do not have %d Pebbles.", amount))
-			return
-		}
-		client.SendServerMessage("[MUDAE] Could not transfer Pebbles: " + err.Error())
-		return
-	}
-	client.SendServerMessage(fmt.Sprintf("[MUDAE] Sent %d Pebbles to %s. Your balance: %d.", amount, target, newBalance))
-	mudaeNotifyAccount(target, fmt.Sprintf("[MUDAE] %s sent you %d Pebbles.", elig.Username, amount))
 }

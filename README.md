@@ -123,6 +123,8 @@ sync completes.
   rarity-specific message variants.
 - **Pool lookup:** `/mudae pool <character> [rarity]` shows exactly how many
   copies of each rarity remain, including sold-out/retired status.
+- **Ownership lookup:** `/mudae who <character> [rarity]` lists who owns each
+  variation, for example `/mudae who Rena gold`.
 - **Collections and showcases:** `/mudae collection`, favourites, wishlists,
   locks, custom/automatic showcases and permanent slot upgrades.
 - **Trading and sales:** `/mudae trade`, `/mudae sell <id> <price>`,
@@ -131,9 +133,9 @@ sync completes.
   Selling never pays out from the server — another player must buy the listing.
   Active auctions/exchanges are cancelled on restart, with bids refunded and
   collectibles returned to their owners.
-- **Economy:** shared Nyathena Pebbles, daily/weekly rewards, cosmetics, titles,
-  showcase upgrades, leaderboards, achievements, franchises, pity, seasonal
-  events, battles, popularity voting and collectible levels.
+- **Economy:** shared Nyathena Pebbles, cosmetics, titles, showcase upgrades,
+  leaderboards, achievements, franchises, pity, seasonal events, battles,
+  popularity voting and collectible levels.
 - **Unobtainable characters:** missing `characters.txt` entries are tagged
   `[UNOBTAINABLE]`, removed from rolling, and kept forever for display and
   existing ownership. Reintroduced characters reuse their original records.

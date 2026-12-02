@@ -116,6 +116,25 @@ func parseMudaeCharacterAndRarity(args []string) (string, int, bool) {
 	return name, rarityID, true
 }
 
+// parseMudaeWhoArgs accepts both "<character> [rarity]" and
+// "[rarity] <character>" for ownership lookups, so /mudae who Rena gold and
+// /mudae who gold Rena both work.
+func parseMudaeWhoArgs(args []string) (string, int, bool) {
+	if len(args) == 0 {
+		return "", -1, false
+	}
+	if len(args) >= 2 {
+		if r, ok := mudaeRarityByKey(args[0]); ok {
+			name := strings.TrimSpace(strings.Join(args[1:], " "))
+			if name != "" {
+				return name, r.ID, true
+			}
+			return "", -1, false
+		}
+	}
+	return parseMudaeCharacterAndRarity(args)
+}
+
 // mudaeFindCharacter resolves a character by exact name, then by the first
 // partial match. It reports candidates only through the caller's message.
 func mudaeFindCharacter(name string) (db.MudaeCharacter, bool) {

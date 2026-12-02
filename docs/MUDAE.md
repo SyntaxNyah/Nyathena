@@ -20,7 +20,7 @@ number is configurable; the defaults reproduce the intended rules.
 
 Players must be logged into an AO account with at least **72 hours of
 accumulated playtime** to perform actions: rolling, bidding, buying, selling,
-trading, gifting, shop purchases and showcase edits. Playtime is account-linked
+trading, shop purchases and showcase edits. Playtime is account-linked
 and survives reconnects and restarts.
 
 Logged-out players can still **look**: `/mudae help`, `/help mudae`, pool
@@ -139,8 +139,9 @@ Highlights:
   `ah search`, `ah cancel`, `auction`, `bid`, `auctions`, `auctioninfo`,
   `cancelauction`
 - Character-for-character AH: `/mudae auctionhouse trade ...`
-- Information: `info`, `waifu`, `owner`, `rarity`, `history`, `value`, `serial`,
-  `active`, `archived`
+- Information: `info`, `waifu`, `owner`, `who`, `rarity`, `history`, `value`,
+  `serial`, `active`, `archived`. `/mudae who <character> [rarity]` shows who
+  owns each variation, for example `/mudae who Rena gold`.
 - Competition: `leaderboard ...`, `achievements`, `franchises`, `battle`,
   `compare`, `vote`, `popularity`, `level`
 - Profile: `/profile <account>` includes MUDAE totals, points, title, showcase
