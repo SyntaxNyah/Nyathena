@@ -56,6 +56,12 @@ func mudaeProfileLines(username string, showPrivate bool) []string {
 		fmt.Sprintf("  MUDAE:       %d collectible(s) · %d unique · highest %s", total, unique, highestLabel),
 		fmt.Sprintf("  MUDAE points: %d", points),
 	}
+	if achievements, err := db.MudaeAchievementCount(username); err == nil {
+		lines = append(lines, fmt.Sprintf("  Achievements: %d/%d", achievements, len(mudaeAchievements)))
+	}
+	if franchises, err := db.MudaeCompletedFranchises(username); err == nil && len(franchises) > 0 {
+		lines = append(lines, "  Completed:   "+strings.Join(franchises, ", "))
+	}
 	if title, err := db.MudaeEquippedTitle(username); err == nil && title != "" {
 		lines = append(lines, "  MUDAE title: "+title)
 	}
