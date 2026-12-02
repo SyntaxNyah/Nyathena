@@ -25,7 +25,7 @@ import (
 )
 
 // mudaeHelpPageCount is bumped whenever a section is added.
-const mudaeHelpPageCount = 4
+const mudaeHelpPageCount = 6
 
 // renderMudaeHelp builds the /help mudae category. Admin commands are only
 // included for accounts with ADMIN permission. Pagination is one-based.
@@ -48,17 +48,18 @@ func renderMudaeHelp(client *Client, page int) string {
 	case 1:
 		sb.WriteString("\nGetting started:\n")
 		sb.WriteString("  /mudae — introduction and eligibility status\n")
-		sb.WriteString("  /mudae roll — roll a random character\n")
+		sb.WriteString("  /mudae roll — roll a random character (12-hour cooldown)\n")
 		sb.WriteString("  /mudae balance — view your Pebbles\n")
 		sb.WriteString("  /mudae daily — claim your daily Pebbles\n")
 		sb.WriteString("  /mudae weekly — claim your weekly Pebbles\n")
+		sb.WriteString("  /mudae pity — view pity progress (if enabled)\n")
 		sb.WriteString("  /mudae pool <character> [rarity] — how many copies are left\n")
 		sb.WriteString("  /mudae supply <character> [rarity] — alias of pool\n")
 	case 2:
 		sb.WriteString("\nCollection commands:\n")
 		sb.WriteString("  /mudae collection [account] [page] — view a collection\n")
 		sb.WriteString("  /mudae inventory [page] — view your collectibles\n")
-		sb.WriteString("  /mudae count [account] — collectible count\n")
+		sb.WriteString("  /mudae count [account] — collectible count and points\n")
 		sb.WriteString("  /mudae search <name> — search characters and collectibles\n")
 		sb.WriteString("  /mudae favorites — view favourite characters\n")
 		sb.WriteString("  /mudae favorite <character> — add a favourite\n")
@@ -68,28 +69,47 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("  /mudae unwish <character> — remove a wishlist character\n")
 		sb.WriteString("  /mudae lock <id> · /mudae unlock <id> — protect a collectible\n")
 	case 3:
-		sb.WriteString("\nShowcase and transfers:\n")
+		sb.WriteString("\nShowcase and profile:\n")
 		sb.WriteString("  /mudae showcase [account] — view a showcase\n")
 		sb.WriteString("  /mudae showcase build|add|remove|clear|move|preview|save\n")
 		sb.WriteString("  /mudae showcase auto|manual|slots\n")
-		sb.WriteString("  /mudae shop · /mudae shop showcase · /mudae buy showcase\n")
+		sb.WriteString("  /mudae shop [category] · /mudae shop showcase\n")
+		sb.WriteString("  /mudae buy <item|showcase> — buy cosmetics or showcase capacity\n")
 		sb.WriteString("  /mudae gift <account> <amount> — transfer Pebbles\n")
 		sb.WriteString("  /mudae give <account> <collectible_id> — transfer a collectible\n")
-		sb.WriteString("  /mudae trade <account> — start a direct trade\n")
-		sb.WriteString("  /mudae offer <id> · /mudae request <id> · /mudae accept · /mudae decline · /mudae cancel\n")
-		sb.WriteString("  /mudae trades · /mudae tradehistory\n")
+		sb.WriteString("  /mudae titles · /mudae title <title_id> — equip a title\n")
+		sb.WriteString("  /mudae privacy pebbles <on|off> — profile privacy\n")
 	case 4:
-		sb.WriteString("\nAuction house and sales:\n")
+		sb.WriteString("\nMarketplace and direct trading:\n")
 		sb.WriteString("  /mudae sell <id> <price> — list a collectible on the auction house\n")
 		sb.WriteString("  /mudae market [character] [page] — browse fixed-price listings\n")
 		sb.WriteString("  /mudae buy <listing_id> — buy a fixed-price listing\n")
 		sb.WriteString("  /mudae listings · /mudae unlist <id> · /mudae sales · /mudae purchases\n")
+		sb.WriteString("  /mudae trade <account> — start a direct trade\n")
+		sb.WriteString("  /mudae offer [trade_id] <id> · /mudae request <id>\n")
+		sb.WriteString("  /mudae accept [trade_id] · /mudae decline [trade_id] · /mudae cancel [trade_id]\n")
+		sb.WriteString("  /mudae trades · /mudae tradehistory\n")
+	case 5:
+		sb.WriteString("\nAuction house:\n")
 		sb.WriteString("  /mudae ah · /mudae auctionhouse [page] — publish the auction-house board in OOC\n")
-		sb.WriteString("  /mudae ah view|mine|search|cancel|refresh <id>\n")
+		sb.WriteString("  /mudae ah view <id> · mine · search <character> · cancel <id> · refresh\n")
 		sb.WriteString("  /mudae auction <id> <price> · /mudae bid <id> <amount> · /mudae auctions\n")
 		sb.WriteString("  /mudae auctioninfo <id> · /mudae cancelauction <id>\n")
-		sb.WriteString("  /mudae auctionhouse trade ... — character-for-character listings\n")
-		sb.WriteString("  /mudae info|waifu|owner|rarity|history|value|serial|active|archived\n")
+		sb.WriteString("  /mudae auctionhouse trade [page] — browse character-for-character listings\n")
+		sb.WriteString("  /mudae auctionhouse trade <id> [wanted character|rarity] — create a listing\n")
+		sb.WriteString("  /mudae auctionhouse trade view <id> · offer <listing> <collectible>\n")
+		sb.WriteString("  /mudae auctionhouse trade accept <offer> · decline <offer> · cancel <listing>\n")
+		sb.WriteString("  /mudae auctionhouse trade mine\n")
+	case 6:
+		sb.WriteString("\nInformation, competition and social:\n")
+		sb.WriteString("  /mudae info <character> · waifu <character> · owner <character>\n")
+		sb.WriteString("  /mudae rarity [character] [rarity] · history <character> [page]\n")
+		sb.WriteString("  /mudae value <id> · serial <id> · active [page] · archived [page]\n")
+		sb.WriteString("  /mudae leaderboard [rarity|rarest|collection|unique|jackpot|completion|trades|pebbles|value|luck] [page]\n")
+		sb.WriteString("  /mudae achievements [account] — achievement progress\n")
+		sb.WriteString("  /mudae franchises [account] — franchise completion\n")
+		sb.WriteString("  /mudae battle <account> · compare <account>\n")
+		sb.WriteString("  /mudae vote <character> · popularity · level <id> [upgrade]\n")
 	}
 	if permissions.HasPermission(client.Perms(), permissions.PermissionField["ADMIN"]) && page == mudaeHelpPageCount {
 		sb.WriteString("\nAdmin (ADMIN only):\n")

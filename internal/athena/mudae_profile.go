@@ -19,6 +19,7 @@ package athena
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MangosArentLiterature/Athena/internal/db"
 )
@@ -104,4 +105,39 @@ func mudaePrintOfflineProfile(client *Client, username string) {
 		sb.WriteString(strings.Join(lines, "\n"))
 	}
 	client.SendServerMessage(sb.String())
+}
+
+// cmdMudaePrivacy controls whether MUDAE shows the Pebble balance on profiles.
+func cmdMudaePrivacy(client *Client, args []string) {
+	username, ok := mudaeRequireAccount(client)
+	if !ok {
+		return
+	}
+	if len(args) != 2 || !strings.EqualFold(args[0], "pebbles") {
+		client.SendServerMessage("Usage: /mudae privacy pebbles <on|off>")
+		return
+	}
+	show := false
+	switch strings.ToLower(args[1]) {
+	case "on", "true", "yes":
+		show = true
+	case "off", "false", "no":
+		show = false
+	default:
+		client.SendServerMessage("Usage: /mudae privacy pebbles <on|off>")
+		return
+	}
+	if _, err := db.MudaeEnsureAccount(username, mudaeBaseShowcaseSlots(), time.Now().Unix()); err != nil {
+		client.SendServerMessage("[MUDAE] Could not update your privacy setting.")
+		return
+	}
+	if err := db.MudaeSetShowPebbles(username, show); err != nil {
+		client.SendServerMessage("[MUDAE] Could not update your privacy setting.")
+		return
+	}
+	if show {
+		client.SendServerMessage("[MUDAE] Your Pebble balance is now visible on your profile.")
+	} else {
+		client.SendServerMessage("[MUDAE] Your Pebble balance is now hidden from your profile.")
+	}
 }

@@ -179,6 +179,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaePopularity(client)
 	case "level":
 		cmdMudaeLevel(client, rest)
+	case "privacy":
+		cmdMudaePrivacy(client, rest)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":
