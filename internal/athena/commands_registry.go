@@ -440,6 +440,24 @@ func initCommands() {
 			reqPerms: permissions.PermissionField["CM"],
 			category: "area",
 		},
+		"areabanish": {
+			handler:    cmdAreaBanish,
+			minArgs:    1,
+			usage:      "Usage: /areabanish <uid1>,<uid2>... [reason]\nExample: /areabanish 42,43 Blue Archive spam",
+			desc:       "Sends user(s) to the default area and blocks their IPID from re-entering this area until you /areaunbanish them or leave the area.",
+			reqPerms:   permissions.PermissionField["CM"],
+			category:   "area",
+			publicHelp: true,
+		},
+		"areaunbanish": {
+			handler:    cmdAreaUnbanish,
+			minArgs:    0,
+			usage:      "Usage: /areaunbanish [uid|ipid]\nWith no argument, lists active banishments in this area.",
+			desc:       "Lifts an area banishment by UID or IPID, or lists active banishments in the area.",
+			reqPerms:   permissions.PermissionField["CM"],
+			category:   "area",
+			publicHelp: true,
+		},
 		"kickother": {
 			handler:  cmdKickOther,
 			minArgs:  0,
@@ -953,7 +971,7 @@ func initCommands() {
 			handler:  cmdForceName,
 			minArgs:  2,
 			usage:    "Usage: /forcename <uid> <name>",
-			desc:     "Forces a player to use a specific showname in IC messages. A forced name an admin set can only be changed by an ADMIN.",
+			desc:     "Forces a player to use a specific showname in IC messages.",
 			reqPerms: permissions.PermissionField["KICK"],
 			category: "moderation",
 		},
@@ -961,7 +979,7 @@ func initCommands() {
 			handler:  cmdUnforceName,
 			minArgs:  1,
 			usage:    "Usage: /unforcename <uid>",
-			desc:     "Removes a forced showname from a player. A forced name an admin set can only be removed by an ADMIN.",
+			desc:     "Removes a forced showname from a player.",
 			reqPerms: permissions.PermissionField["KICK"],
 			category: "moderation",
 		},
@@ -1247,7 +1265,10 @@ func initCommands() {
 				"  warn     — send the player a formal warning message\n" +
 				"  areakick — move the player to the default area\n" +
 				"\n" +
-				"Votes require a majority to pass; moderators always make the final call.\n" +
+				"Votes are room votes: only players in the target's room may vote, and a\n" +
+				"66% majority of the room's eligible voters is required (10 people = 6 yes).\n" +
+				"Starting a vote has a 10-minute per-player and 5-minute server-wide cooldown.\n" +
+				"Moderators always make the final call.\n" +
 				"\n" +
 				"Moderator sub-commands:\n" +
 				"  /cvote accept <uid>  — enforce a passed vote\n" +
@@ -2314,8 +2335,8 @@ func initCommands() {
 		"unpunish": {
 			handler:  cmdUnpunish,
 			minArgs:  1,
-			usage:    "Usage: /unpunish all\n       /unpunish [-t punishment_type] <uid1>,<uid2>...\n       /unpunish [-t punishment_type] <ipid>\nall: Remove all punishments from every client in your current area.\n-t: Specific punishment type to remove (omit to remove all).\nA non-numeric target is treated as a raw IPID, so offline players can be unpunished too.\nAdmin-issued punishments cannot be removed by anyone below ADMIN; /unpunish all skips them.\nThe full-removal forms also clear the punishment_names.txt showname stain, stopping its per-minute random punishment drip.\nFull removal also breaks any /leash claim; -t dog removes only the dog effect.",
-			desc:     "Removes punishment(s) from user(s) by UID or IPID, or all punishments from the entire area with 'all'. Full removal also breaks leashes. Admin-issued punishments are protected from below-ADMIN callers.",
+			usage:    "Usage: /unpunish all\n       /unpunish [-t punishment_type] <uid1>,<uid2>...\n       /unpunish [-t punishment_type] <ipid>\nall: Remove all punishments from every client in your current area.\n-t: Specific punishment type to remove (omit to remove all).\nA non-numeric target is treated as a raw IPID, so offline players can be unpunished too.\nThe full-removal forms also clear the punishment_names.txt showname stain, stopping its per-minute random punishment drip.\nFull removal also breaks any /leash claim; -t dog removes only the dog effect.",
+			desc:     "Removes punishment(s) from user(s) by UID or IPID, or all punishments from the entire area with 'all'. Full removal also breaks leashes.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
 		},

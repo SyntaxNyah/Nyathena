@@ -97,7 +97,7 @@ type ServerInterface interface {
 
 	// Audit & Logs
 	GetPlayerLogs(ipid string) []string
-	GetAuditLog(filter string) []string
+	GetAuditLog(filter string, limit int) []string
 
 	// Server stats
 	GetServerName() string

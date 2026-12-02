@@ -96,6 +96,21 @@ type CoinflipChallenge struct {
 	CreatedAt  time.Time
 }
 
+// Banishment is one area-scoped, IPID-keyed eviction. The athena package
+// enforces it only while the issuing CM is still in this area with CM status;
+// leaving, disconnecting, or losing CM status makes the record inert until it
+// is cleared by an area reset or /areaunbanish.
+type Banishment struct {
+	IPID       string
+	TargetUID  int
+	TargetName string
+	IssuerUID  int
+	IssuerIPID string
+	IssuerName string
+	Reason     string
+	At         time.Time
+}
+
 type Area struct {
 	data                AreaData
 	defaults            defaults
@@ -115,6 +130,7 @@ type Area struct {
 	lock                Lock
 	adminLocked         bool // /adminlock: only admins may enter; even BYPASS_LOCK mods/shadow mods are refused
 	invited             map[int]struct{}
+	banishments         map[string]Banishment
 	doc                 string
 	description         string
 	motd                string
@@ -282,6 +298,7 @@ func NewAreaWithVoiceDefault(data AreaData, charlen int, bufsize int, evi_mode E
 		description:         data.Description,
 		cms:                 make(map[int]struct{}),
 		invited:             make(map[int]struct{}),
+		banishments:         make(map[string]Banishment),
 		spectateInvited:     make(map[int]struct{}),
 		casinoEnabled:       data.Casino_enabled,
 		casinoMinBet:        data.Casino_min_bet,
@@ -813,6 +830,80 @@ func (a *Area) HasInvited(uid int) bool {
 	return exists
 }
 
+// Ban adds or replaces the IPID-keyed banishment in this area.
+func (a *Area) Ban(b Banishment) {
+	if b.IPID == "" {
+		return
+	}
+	a.mu.Lock()
+	if a.banishments == nil {
+		a.banishments = make(map[string]Banishment)
+	}
+	a.banishments[b.IPID] = b
+	a.mu.Unlock()
+}
+
+// Banishment returns a copy of the banishment recorded for ipid.
+func (a *Area) Banishment(ipid string) (Banishment, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b, ok := a.banishments[ipid]
+	return b, ok
+}
+
+// Unbanish removes the banishment for ipid and returns the removed record.
+func (a *Area) Unbanish(ipid string) (Banishment, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b, ok := a.banishments[ipid]
+	if !ok {
+		return Banishment{}, false
+	}
+	delete(a.banishments, ipid)
+	return b, true
+}
+
+// UnbanishByTargetUID removes a banishment whose original target UID matches
+// uid, returning the removed record. This lets /areaunbanish work by UID even
+// after the target has reconnected under a different UID.
+func (a *Area) UnbanishByTargetUID(uid int) (Banishment, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for ipid, b := range a.banishments {
+		if b.TargetUID == uid {
+			delete(a.banishments, ipid)
+			return b, true
+		}
+	}
+	return Banishment{}, false
+}
+
+// RemoveBanishmentsByIssuer removes every banishment issued by uid and returns
+// the number of records removed.
+func (a *Area) RemoveBanishmentsByIssuer(uid int) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	removed := 0
+	for ipid, b := range a.banishments {
+		if b.IssuerUID == uid {
+			delete(a.banishments, ipid)
+			removed++
+		}
+	}
+	return removed
+}
+
+// Banishments returns a snapshot of all current banishment records.
+func (a *Area) Banishments() []Banishment {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]Banishment, 0, len(a.banishments))
+	for _, b := range a.banishments {
+		out = append(out, b)
+	}
+	return out
+}
+
 // Reset returns all area settings to their default values. It deliberately does NOT
 // restore the name: a rename is visible server-wide (the area-name string, the
 // SM blob, every connected client's area list) and undoing it needs a republish
@@ -822,6 +913,7 @@ func (a *Area) Reset() {
 	a.mu.Lock()
 	a.evidence = []string{}
 	a.invited = make(map[int]struct{})
+	a.banishments = make(map[string]Banishment)
 	a.status = StatusIdle
 	a.lock = LockFree
 	a.adminLocked = false

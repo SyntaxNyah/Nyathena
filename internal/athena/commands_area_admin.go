@@ -22,6 +22,7 @@ import (
 	"io"
 	"math/rand"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -699,6 +700,166 @@ func cmdAreaKick(client *Client, args []string, _ string) {
 	report = strings.TrimSuffix(report, ", ")
 	client.SendServerMessage(fmt.Sprintf("Kicked %v clients.", count))
 	addToBuffer(client, "CMD", fmt.Sprintf("Kicked %v from area.", report), false)
+}
+
+// areaBanishmentActive reports whether b is still backed by its issuing CM in
+// a. Both the issuer's UID and IPID are checked so UID reuse after a disconnect
+// cannot keep a stale banishment alive.
+func areaBanishmentActive(b area.Banishment, a *area.Area) bool {
+	if a == nil {
+		return false
+	}
+	issuer, err := getClientByUid(b.IssuerUID)
+	if err != nil || issuer.Ipid() != b.IssuerIPID {
+		return false
+	}
+	if issuer.Area() != a {
+		return false
+	}
+	// Command grants are the one way a non-CM account can be allowed to run
+	// /areabanish, so a grant-backed issuer must keep their banishments alive
+	// just like an area CM does.
+	return issuer.HasCMPermission() || clientHasCommandGrant(issuer, "areabanish")
+}
+
+// Handles /areabanish
+
+func cmdAreaBanish(client *Client, args []string, _ string) {
+	if client.Area() == areas[0] {
+		client.SendServerMessage("Failed to banish: Cannot banish a user from area 0.")
+		return
+	}
+	toBanish := getUidList(strings.Split(args[0], ","))
+	originArea := client.Area()
+	reason := strings.TrimSpace(strings.Join(args[1:], " "))
+	issuerName := oocDisplayName(client)
+	issuerIPID := client.Ipid()
+
+	var count int
+	var report string
+	seenIPIDs := make(map[string]struct{})
+	for _, c := range toBanish {
+		// Mirror /areakick: administrators are exempt, ordinary moderators and
+		// shadow mods are not.
+		if c.Area() != originArea || permissions.IsAdmin(c.Perms()) {
+			continue
+		}
+		if c == client {
+			client.SendServerMessage("You can't banish yourself from the area.")
+			continue
+		}
+		ipid := c.Ipid()
+		if ipid == "" {
+			continue
+		}
+		if _, done := seenIPIDs[ipid]; done {
+			continue
+		}
+		seenIPIDs[ipid] = struct{}{}
+
+		// The record is keyed by IPID, not UID: /areabanish takes a UID only as
+		// the shortcut for picking the online client to evict.
+		originArea.Ban(area.Banishment{
+			IPID:       ipid,
+			TargetUID:  c.Uid(),
+			TargetName: oocDisplayName(c),
+			IssuerUID:  client.Uid(),
+			IssuerIPID: issuerIPID,
+			IssuerName: issuerName,
+			Reason:     reason,
+			At:         time.Now().UTC(),
+		})
+		originArea.RemoveInvited(c.Uid())
+
+		if !c.ChangeArea(areas[0]) {
+			originArea.Unbanish(ipid)
+			client.SendServerMessage(fmt.Sprintf("Could not move %v to the default area; banishment cancelled.", oocDisplayName(c)))
+			continue
+		}
+
+		notice := fmt.Sprintf("You were banished from %v by %v. You cannot re-enter until they /areaunbanish you or leave the area.", originArea.Name(), issuerName)
+		if reason != "" {
+			notice += " Reason: " + reason
+		}
+		c.SendServerMessage(notice)
+		if reason != "" {
+			c.Send(&aolib.BB{Message: fmt.Sprintf("You were banished from the area: %v", reason)})
+			sendAreaServerMessage(originArea, fmt.Sprintf("%v banished %v from the area: %v", issuerName, oocDisplayName(c), reason))
+		} else {
+			sendAreaServerMessage(originArea, fmt.Sprintf("%v banished %v from the area.", issuerName, oocDisplayName(c)))
+		}
+		count++
+		report += fmt.Sprintf("%v, ", c.Uid())
+	}
+	report = strings.TrimSuffix(report, ", ")
+	client.SendServerMessage(fmt.Sprintf("Banished %v clients. They cannot re-enter until you /areaunbanish them or leave the area.", count))
+	addToBuffer(client, "CMD", fmt.Sprintf("Banished %v from area.", report), false)
+}
+
+// Handles /areaunbanish
+
+func cmdAreaUnbanish(client *Client, args []string, _ string) {
+	a := client.Area()
+	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+		all := a.Banishments()
+		active := make([]area.Banishment, 0, len(all))
+		for _, b := range all {
+			if areaBanishmentActive(b, a) {
+				active = append(active, b)
+			}
+		}
+		if len(active) == 0 {
+			client.SendServerMessage("No active area banishments in this area.")
+			return
+		}
+		sort.Slice(active, func(i, j int) bool { return active[i].At.After(active[j].At) })
+		var b strings.Builder
+		fmt.Fprintf(&b, "Active area banishments (%d):\n", len(active))
+		for _, entry := range active {
+			name := entry.TargetName
+			if name == "" {
+				name = fmt.Sprintf("UID %d", entry.TargetUID)
+			}
+			issuer := entry.IssuerName
+			if issuer == "" {
+				issuer = fmt.Sprintf("UID %d", entry.IssuerUID)
+			}
+			fmt.Fprintf(&b, "- %v (UID %d, IPID %v) — by %v", name, entry.TargetUID, entry.IPID, issuer)
+			if entry.Reason != "" {
+				fmt.Fprintf(&b, ": %v", entry.Reason)
+			}
+			b.WriteByte('\n')
+		}
+		b.WriteString("\nUse /areaunbanish <uid|ipid> to lift one.")
+		client.SendServerMessage(b.String())
+		return
+	}
+
+	arg := strings.TrimSpace(args[0])
+	var removed area.Banishment
+	var ok bool
+	if uid, err := strconv.Atoi(arg); err == nil {
+		if target, err := getClientByUid(uid); err == nil {
+			removed, ok = a.Unbanish(target.Ipid())
+		}
+		if !ok {
+			removed, ok = a.UnbanishByTargetUID(uid)
+		}
+	} else {
+		removed, ok = a.Unbanish(arg)
+	}
+	if !ok {
+		client.SendServerMessage("No active banishment found for that UID/IPID in this area.")
+		return
+	}
+
+	clients.ForEach(func(c *Client) {
+		if c.Ipid() == removed.IPID {
+			c.SendServerMessage(fmt.Sprintf("You are no longer banished from %v.", a.Name()))
+		}
+	})
+	client.SendServerMessage(fmt.Sprintf("Lifted the area banishment on %v (UID %d, IPID %v).", removed.TargetName, removed.TargetUID, removed.IPID))
+	addToBuffer(client, "CMD", fmt.Sprintf("Lifted area banishment on UID %d (%s).", removed.TargetUID, removed.TargetName), false)
 }
 
 // Handles /kickother
@@ -1388,6 +1549,7 @@ func cmdUnCM(client *Client, args []string, _ string) {
 			client.SendServerMessage("You are not a CM in this area.")
 			return
 		}
+		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		client.Area().RemoveCM(client.Uid())
 		releaseAreaNameOnLastCMLeaving(client.Area())
 		client.SendServerMessage("You are no longer a CM in this area.")
@@ -1400,6 +1562,7 @@ func cmdUnCM(client *Client, args []string, _ string) {
 			if c.Area() != client.Area() || !c.Area().HasCM(c.Uid()) {
 				continue
 			}
+			c.Area().RemoveBanishmentsByIssuer(c.Uid())
 			c.Area().RemoveCM(c.Uid())
 			releaseAreaNameOnLastCMLeaving(c.Area())
 			c.SendServerMessage("You are no longer a CM in this area.")

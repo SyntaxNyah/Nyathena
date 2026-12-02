@@ -24,6 +24,7 @@ import (
 	"time"
 
 	aolib "github.com/AO-Underground/aolib/go/v2"
+	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/db"
 	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
@@ -79,25 +80,32 @@ func parseCvoteAction(s string) (cvoteActionType, bool) {
 
 // cvoteEntry holds state for a single active community vote.
 type cvoteEntry struct {
-	action     cvoteActionType
-	targetUID  int
-	targetIPID string
-	targetName string
-	reason     string
-	voters     map[string]struct{} // set of voter IPIDs (prevents duplicate votes)
-	threshold  int
-	pending    bool // true when threshold reached, awaiting mod response
-	timer      *time.Timer
-	startedBy  string // initiator OOC name
+	action       cvoteActionType
+	targetUID    int
+	targetIPID   string
+	targetName   string
+	reason       string
+	voters       map[string]struct{} // set of voter IPIDs (prevents duplicate votes)
+	threshold    int
+	pending      bool // true when threshold reached, awaiting mod response
+	timer        *time.Timer
+	startedBy    string     // initiator OOC name
+	startedByUID int        // initiator UID, shown in CT OOC
+	room         *area.Area // room the vote belongs to; only its players may vote
 }
 
 // cvoteStore is the global, mutex-protected community vote registry.
 type cvoteStore struct {
-	mu     sync.Mutex
-	active map[int]*cvoteEntry // targetUID → vote entry
+	mu            sync.Mutex
+	active        map[int]*cvoteEntry  // targetUID → vote entry
+	lastStart     time.Time            // time any community vote was last started
+	userCooldowns map[string]time.Time // IPID → next time that IPID may start a vote
 }
 
-var communityVotes = &cvoteStore{active: make(map[int]*cvoteEntry)}
+var communityVotes = &cvoteStore{
+	active:        make(map[int]*cvoteEntry),
+	userCooldowns: make(map[string]time.Time),
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -115,6 +123,169 @@ func initCvote(conf *settings.Config) {
 		}
 	}
 	cvoteAllowedActions = m
+}
+
+// ── Room-majority math ───────────────────────────────────────────────────────
+
+// cvoteRequiredVotes returns the number of yes votes needed for a room with the
+// given number of eligible voters. The threshold is rounded up so rounding can
+// only make the vote stricter, never looser: a ten-person room has nine
+// eligible voters (the target cannot vote), so at 66% it needs six yes votes.
+func cvoteRequiredVotes(eligible, percent int) int {
+	if percent <= 0 {
+		return 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	if eligible <= 0 {
+		return 1
+	}
+	if votes := (eligible*percent + 99) / 100; votes > 1 {
+		return votes
+	}
+	return 1
+}
+
+// cvoteEligibleVoters counts the distinct IPIDs that may vote in targetArea.
+// The target's own connection(s), moderators (who cannot cast community votes),
+// and other clients sharing the target's IPID are excluded. Counting by IPID
+// matches the voters map's de-duplication, so one address is one vote.
+func cvoteEligibleVoters(target *Client, targetArea *area.Area) int {
+	if target == nil || targetArea == nil {
+		return 0
+	}
+	targetUID := target.Uid()
+	targetIPID := target.Ipid()
+	voters := make(map[string]struct{})
+	clients.ForEach(func(c *Client) {
+		if c == nil || c.Area() != targetArea {
+			return
+		}
+		if uid := c.Uid(); uid < 0 || uid == targetUID {
+			return
+		}
+		if c.Authenticated() && permissions.IsModerator(c.Perms()) {
+			return
+		}
+		ipid := c.Ipid()
+		if ipid == "" || ipid == targetIPID {
+			return
+		}
+		voters[ipid] = struct{}{}
+	})
+	return len(voters)
+}
+
+// cvoteRoomThreshold returns the current yes-vote threshold for a room.
+// vote_threshold_percent controls the room-majority math; setting it to zero
+// falls back to the legacy fixed vote_threshold.
+func cvoteRoomThreshold(eligible int) int {
+	if config != nil && config.VoteThresholdPercent > 0 {
+		return cvoteRequiredVotes(eligible, config.VoteThresholdPercent)
+	}
+	threshold := 3
+	if config != nil && config.VoteThreshold > 0 {
+		threshold = config.VoteThreshold
+	}
+	return threshold
+}
+
+// ── Start cooldowns ──────────────────────────────────────────────────────────
+
+type cvoteCooldownKind int
+
+const (
+	cvoteCooldownNone cvoteCooldownKind = iota
+	cvoteCooldownUser
+	cvoteCooldownGlobal
+)
+
+func cvoteUserCooldownDuration() time.Duration {
+	if config == nil || config.VoteUserCooldown <= 0 {
+		return 0
+	}
+	return time.Duration(config.VoteUserCooldown) * time.Second
+}
+
+func cvoteGlobalCooldownDuration() time.Duration {
+	if config == nil || config.VoteGlobalCooldown <= 0 {
+		return 0
+	}
+	return time.Duration(config.VoteGlobalCooldown) * time.Second
+}
+
+// cvoteCheckStartCooldownLocked reports which start cooldown blocks ipid at
+// now, and how long is left. Caller must hold communityVotes.mu.
+func (s *cvoteStore) cvoteCheckStartCooldownLocked(ipid string, now time.Time) (cvoteCooldownKind, time.Duration) {
+	if d := cvoteUserCooldownDuration(); d > 0 {
+		if until, ok := s.userCooldowns[ipid]; ok && now.Before(until) {
+			return cvoteCooldownUser, until.Sub(now)
+		}
+	}
+	if d := cvoteGlobalCooldownDuration(); d > 0 && !s.lastStart.IsZero() {
+		if until := s.lastStart.Add(d); now.Before(until) {
+			return cvoteCooldownGlobal, until.Sub(now)
+		}
+	}
+	return cvoteCooldownNone, 0
+}
+
+// cvoteRecordStartLocked starts the per-player and server-wide cooldowns for a
+// newly created vote. Joining an existing vote must not call this.
+func (s *cvoteStore) cvoteRecordStartLocked(ipid string, now time.Time) {
+	if d := cvoteUserCooldownDuration(); d > 0 {
+		if s.userCooldowns == nil {
+			s.userCooldowns = make(map[string]time.Time)
+		}
+		s.userCooldowns[ipid] = now.Add(d)
+	}
+	if cvoteGlobalCooldownDuration() > 0 {
+		s.lastStart = now
+	}
+}
+
+// cvotePruneCooldownsLocked removes expired per-player entries so the map only
+// holds players who are actually blocked. Caller must hold communityVotes.mu.
+func (s *cvoteStore) cvotePruneCooldownsLocked(now time.Time) {
+	for ipid, until := range s.userCooldowns {
+		if !now.Before(until) {
+			delete(s.userCooldowns, ipid)
+		}
+	}
+}
+
+func cvoteCooldownString(remaining time.Duration) string {
+	if remaining < time.Second {
+		remaining = time.Second
+	}
+	return remaining.Round(time.Second).String()
+}
+
+// armModResponseTimer marks the vote as passed and replaces its expiry timer
+// with the moderator-response timer. Caller must hold communityVotes.mu.
+func (e *cvoteEntry) armModResponseTimer(voteDur time.Duration) {
+	e.pending = true
+	if e.timer != nil {
+		e.timer.Stop()
+	}
+	targetUID := e.targetUID
+	e.timer = time.AfterFunc(voteDur, func() {
+		communityVotes.mu.Lock()
+		entry, ok := communityVotes.active[targetUID]
+		if !ok || !entry.pending {
+			communityVotes.mu.Unlock()
+			return
+		}
+		delete(communityVotes.active, targetUID)
+		action := entry.action
+		targetName := entry.targetName
+		communityVotes.mu.Unlock()
+		sendGlobalServerMessage(fmt.Sprintf(
+			"⚖️ Community vote to %s %s (UID %d) expired with no moderator response.",
+			action, targetName, targetUID,
+		))
+	})
 }
 
 // notifyModsCvoteThreshold sends an alert to every connected moderator when a
@@ -216,15 +387,28 @@ func cvoteStart(client *Client, args []string) {
 		return
 	}
 
+	voterIPID := client.Ipid()
+	targetIPID := target.Ipid()
+	if voterIPID == targetIPID {
+		client.SendServerMessage("You cannot vote against someone on your own connection.")
+		return
+	}
+
+	// Community votes are room votes: the starter must be able to see the
+	// target, and only players in that room can contribute a vote.
+	voterArea := client.Area()
+	targetArea := target.Area()
+	if voterArea == nil || targetArea == nil || voterArea != targetArea {
+		client.SendServerMessage("You must be in the same room as the target to start a community vote.")
+		return
+	}
+
 	reason := "No reason given"
 	if len(args) > 2 {
 		reason = strings.Join(args[2:], " ")
 	}
 
-	threshold := config.VoteThreshold
-	if threshold <= 0 {
-		threshold = 3
-	}
+	threshold := cvoteRoomThreshold(cvoteEligibleVoters(target, targetArea))
 
 	// Compute the vote duration once; reused for both initial and mod-response timers.
 	voteDur := time.Duration(config.VoteDuration) * time.Second
@@ -232,9 +416,10 @@ func cvoteStart(client *Client, args []string) {
 		voteDur = 120 * time.Second
 	}
 
-	voterIPID := client.Ipid()
-	targetIPID := target.Ipid()
+	voterUID := client.Uid()
+	voterName := client.OOCName()
 	targetName := clientDisplayName(target)
+	now := time.Now()
 
 	communityVotes.mu.Lock()
 
@@ -261,46 +446,40 @@ func cvoteStart(client *Client, args []string) {
 			return
 		}
 
+		if existing.room == nil || voterArea != existing.room {
+			communityVotes.mu.Unlock()
+			client.SendServerMessage("Only players in the target's room can vote in this community vote.")
+			return
+		}
+
+		if voterIPID == existing.targetIPID {
+			communityVotes.mu.Unlock()
+			client.SendServerMessage("You cannot vote against someone on your own connection.")
+			return
+		}
+
 		if _, already := existing.voters[voterIPID]; already {
 			communityVotes.mu.Unlock()
 			client.SendServerMessage("You have already voted in this community vote.")
 			return
 		}
 
+		// The threshold is snapshotted when the vote starts: players joining or
+		// leaving mid-vote cannot lower or raise the bar after the fact.
 		existing.voters[voterIPID] = struct{}{}
 		count := len(existing.voters)
-		reachedThreshold := count >= existing.threshold
+		thresholdAtStart := existing.threshold
+		reachedThreshold := count >= thresholdAtStart
 
 		if reachedThreshold && !existing.pending {
-			existing.pending = true
-			// Replace the expiry timer with a mod-response timer (same duration).
-			if existing.timer != nil {
-				existing.timer.Stop()
-			}
-			captureUID := targetUID
-			captureAction := existing.action
-			captureName := targetName
-			existing.timer = time.AfterFunc(voteDur, func() {
-				communityVotes.mu.Lock()
-				e, ok := communityVotes.active[captureUID]
-				if !ok || !e.pending {
-					communityVotes.mu.Unlock()
-					return
-				}
-				delete(communityVotes.active, captureUID)
-				communityVotes.mu.Unlock()
-				sendGlobalServerMessage(fmt.Sprintf(
-					"⚖️ Community vote to %s %s (UID %d) expired with no moderator response.",
-					captureAction, captureName, captureUID,
-				))
-			})
+			existing.armModResponseTimer(voteDur)
 		}
 
 		communityVotes.mu.Unlock()
 
 		sendGlobalServerMessage(fmt.Sprintf(
-			"⚖️ %s voted to %s %s (UID %d). [%d/%d]",
-			client.OOCName(), action, targetName, targetUID, count, threshold,
+			"⚖️ %s (UID %d) voted to %s %s (UID %d). [%d/%d]",
+			voterName, voterUID, action, targetName, targetUID, count, thresholdAtStart,
 		))
 
 		if reachedThreshold {
@@ -314,16 +493,37 @@ func cvoteStart(client *Client, args []string) {
 		return
 	}
 
-	// No existing vote — create a fresh one.
+	// No existing vote — create a fresh one. Start cooldowns are checked only
+	// when a vote is actually created; joining an existing vote is unaffected.
+	communityVotes.cvotePruneCooldownsLocked(now)
+	if kind, remaining := communityVotes.cvoteCheckStartCooldownLocked(voterIPID, now); kind != cvoteCooldownNone {
+		communityVotes.mu.Unlock()
+		switch kind {
+		case cvoteCooldownUser:
+			client.SendServerMessage(fmt.Sprintf(
+				"You are on a community vote cooldown. You can start another vote in %s.",
+				cvoteCooldownString(remaining),
+			))
+		case cvoteCooldownGlobal:
+			client.SendServerMessage(fmt.Sprintf(
+				"A community vote was started recently. The server-wide cooldown ends in %s.",
+				cvoteCooldownString(remaining),
+			))
+		}
+		return
+	}
+
 	entry := &cvoteEntry{
-		action:     action,
-		targetUID:  targetUID,
-		targetIPID: targetIPID,
-		targetName: targetName,
-		reason:     reason,
-		voters:     map[string]struct{}{voterIPID: {}},
-		threshold:  threshold,
-		startedBy:  client.OOCName(),
+		action:       action,
+		targetUID:    targetUID,
+		targetIPID:   targetIPID,
+		targetName:   targetName,
+		reason:       reason,
+		voters:       map[string]struct{}{voterIPID: {}},
+		threshold:    threshold,
+		startedBy:    voterName,
+		startedByUID: voterUID,
+		room:         targetArea,
 	}
 
 	captureUID := targetUID
@@ -348,17 +548,35 @@ func cvoteStart(client *Client, args []string) {
 	})
 
 	communityVotes.active[targetUID] = entry
+	communityVotes.cvoteRecordStartLocked(voterIPID, now)
+
+	// A small room can have a threshold of one, so check straight away rather
+	// than waiting for a second /cvote call.
+	reachedThreshold := len(entry.voters) >= entry.threshold
+	if reachedThreshold {
+		entry.armModResponseTimer(voteDur)
+	}
+
 	communityVotes.mu.Unlock()
 
 	sendGlobalServerMessage(fmt.Sprintf(
-		"⚖️ %s started a community vote to %s %s (UID %d)! Reason: %s. "+
+		"⚖️ %s (UID %d) started a community vote to %s %s (UID %d)! Reason: %s. "+
 			"Type /cvote %s %d to add your vote. [1/%d]",
-		client.OOCName(), action, targetName, targetUID, reason,
+		voterName, voterUID, action, targetName, targetUID, reason,
 		action, targetUID, threshold,
 	))
 	addToBuffer(client, "CMD",
 		fmt.Sprintf("Started community vote to %s UID %d (%s): %s", action, targetUID, targetName, reason),
 		false)
+
+	if reachedThreshold {
+		sendGlobalServerMessage(fmt.Sprintf(
+			"⚖️ Community vote to %s %s (UID %d) has reached the required votes! "+
+				"Waiting for a moderator to accept or reject.",
+			action, targetName, targetUID,
+		))
+		notifyModsCvoteThreshold(action, targetName, targetUID)
+	}
 }
 
 // ── Moderator actions ─────────────────────────────────────────────────────────
@@ -715,24 +933,28 @@ func cvoteList(client *Client) {
 	// Snapshot the fields we need under the lock so we can release it before
 	// doing any string formatting (which allocates and can be slow).
 	type voteSnap struct {
-		action     cvoteActionType
-		targetUID  int
-		targetName string
-		reason     string
-		votes      int
-		threshold  int
-		pending    bool
+		action       cvoteActionType
+		targetUID    int
+		targetName   string
+		reason       string
+		votes        int
+		threshold    int
+		pending      bool
+		startedBy    string
+		startedByUID int
 	}
 	snaps := make([]voteSnap, 0, len(communityVotes.active))
 	for _, e := range communityVotes.active {
 		snaps = append(snaps, voteSnap{
-			action:     e.action,
-			targetUID:  e.targetUID,
-			targetName: e.targetName,
-			reason:     e.reason,
-			votes:      len(e.voters),
-			threshold:  e.threshold,
-			pending:    e.pending,
+			action:       e.action,
+			targetUID:    e.targetUID,
+			targetName:   e.targetName,
+			reason:       e.reason,
+			votes:        len(e.voters),
+			threshold:    e.threshold,
+			pending:      e.pending,
+			startedBy:    e.startedBy,
+			startedByUID: e.startedByUID,
 		})
 	}
 	communityVotes.mu.Unlock()
@@ -744,8 +966,9 @@ func cvoteList(client *Client) {
 			status = "PASSED – awaiting moderator"
 		}
 		lines = append(lines, fmt.Sprintf(
-			"• /cvote %s %d  —  %s (%s)  [%s]  Reason: %s",
-			s.action, s.targetUID, s.targetName, s.action, status, s.reason,
+			"• /cvote %s %d  —  %s (%s)  [%s]  Started by %s (UID %d).  Reason: %s",
+			s.action, s.targetUID, s.targetName, s.action, status,
+			s.startedBy, s.startedByUID, s.reason,
 		))
 	}
 	client.SendServerMessage("⚖️ Active community votes:\n" + strings.Join(lines, "\n"))

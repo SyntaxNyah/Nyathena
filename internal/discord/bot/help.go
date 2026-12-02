@@ -63,7 +63,7 @@ var commandHelp = map[string]struct {
 	"lock":               {"/lock <area>", "Lock an area so only invited players can enter.", "Moderator", "/lock Courtroom", []string{"unlock"}},
 	"unlock":             {"/unlock <area>", "Unlock a previously locked area.", "Moderator", "/unlock Courtroom", []string{"lock"}},
 	"logs":               {"/logs <player>", "View recent activity logs for a player.", "Moderator", "/logs 3", []string{"auditlog"}},
-	"auditlog":           {"/auditlog [filter]", "View the server audit log with an optional filter.", "Moderator", "/auditlog ban", []string{"logs"}},
+	"auditlog":           {"/auditlog [filter] [limit]", "View the newest audit-log entries first, paged without truncation (limit defaults to 25).", "Moderator", "/auditlog ban 100", []string{"logs"}},
 	"banlist":            {"/banlist", "View the full list of currently banned players.", "Moderator", "/banlist", []string{"ban", "unban"}},
 	"restart":            {"/restart", "Restart the server process.", "Administrator", "/restart", []string{"status"}},
 	"thesaurusoverload":  {"/thesaurusoverload [-d duration] [-r reason] <uid1>,<uid2>...", "Forces IC messages to use comically pompous synonyms and smug parentheticals (e.g. 'go' → 'peregrinate').", "Moderator", "/thesaurusoverload 5 -d 10m -r \"Stop typing like a normal person\"", []string{"valleygirl", "babytalk", "unpunish"}},

@@ -53,6 +53,16 @@ func optionString(options []*discordgo.ApplicationCommandInteractionDataOption, 
 	return ""
 }
 
+// optionInt returns a named integer option value or 0 if not present.
+func optionInt(options []*discordgo.ApplicationCommandInteractionDataOption, name string) int {
+	for _, o := range options {
+		if o.Name == name {
+			return int(o.IntValue())
+		}
+	}
+	return 0
+}
+
 // handleMute handles the /mute command.
 func (b *Bot) handleMute(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if !b.requireMod(s, i) {

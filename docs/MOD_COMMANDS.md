@@ -107,6 +107,8 @@ Censor trips (AutoMod banned words and `censored_names.txt` shownames) alert eve
 | `/invite <uid>` | NONE (CM) | Invite a UID. In a **locked** area this grants entry; in **spectate mode** it also grants the right to speak in IC (same as `/spectate invite`). Requires the area to be locked or in spectate mode — in a plain unlocked area it explains how to restrict the area first instead of doing nothing. |
 | `/uninvite <uid>` | NONE (CM) | Remove from invite list |
 | `/kick <uid>` (in-area) | NONE (CM) | Eject a player from the area. Now also pulls them from the invite list, so they can't walk back into a locked room. |
+| `/areabanish <uids> [reason]` | NONE (CM) | Eject players to the lobby and block their **IPID** from re-entering this area until `/areaunbanish` or the issuing CM leaves/disconnects/loses CM status. Reconnecting with a new UID does not bypass it. |
+| `/areaunbanish [uid\|ipid]` | NONE (CM) | Lift an area banishment by UID or IPID. With no argument, lists active banishments in the area. |
 | `/cleararea` | MOVE_USERS | Move all players out of an area to the lobby |
 | `/forcemove <uid> <area>` | MOVE_USERS | Force-move a player |
 | `/jail <uid>` | MUTE | Restrict a player to the jail area |
@@ -255,20 +257,9 @@ The target's IC packet's SFX field is overwritten with the URL on every line unt
 - `/unpunish -t lag <uid>` — removes only lag.
 - `/unpunish all` — wipes all punishments from every player in your current area.
 
-### `/unpunish` Admin-Issuer Protection
+### `/unpunish` Self-Removal Protection
 
-The DB records the issuing tier of every punishment in `PUNISHMENTS.ISSUER_TIER`. A caller below `ADMIN` **cannot** lift a punishment that an admin placed — on themselves or on anybody else. Every form is gated:
-
-- `/unpunish <uid>` — refused if the target carries any admin-issued punishment.
-- `/unpunish -t <type> <uid>` — refused for that specific effect when an admin issued it.
-- `/unpunish <ipid>` — refused for live or offline targets; persisted rows are checked too.
-- `/unpunish all` — skips any client carrying an admin-issued punishment and reports how many were kept.
-
-Admins bypass the gate. Mod and shadow mod sit at the same tier, so either can remove what the other issued.
-
-### `/forcename` Admin-Issuer Protection
-
-`/forcename` records the issuer's tier with the forced showname. A caller below `ADMIN` cannot `/unforcename` an admin-set name, overwrite it with another `/forcename`, or clear it with `/nameshuffle`/`/unnameshuffle`; those area-wide commands skip admin-issued forced names for lower tiers. An admin can always remove or replace it.
+The DB records the issuing tier of every punishment in `PUNISHMENTS.ISSUER_TIER`. A regular moderator **cannot** lift a punishment that an admin or shadow mod placed on them — `/unpunish self`, `/unpunish -t <type> self`, and the self-target slice of `/unpunish all` are all gated. Admins and shadow mods bypass the gate.
 
 ---
 
@@ -398,7 +389,7 @@ Notes:
 | `/pm /announce /announce_player` | Communication. `/announce` mirrors the in-game `/announce <message>` (see [Communication](#communication) above). |
 | `/useralert /useralert_global` | Popup alerts. `/useralert <player> <message>` sends a BB popup to one player; `/useralert_global <message>` sends it to everyone — the Discord equivalent of the in-game `/useralert` (see [Communication](#communication) above). |
 | `/forcemove /cleararea /lock /unlock` | Area control |
-| `/logs /auditlog /banlist` | Audit & logs |
+| `/logs /auditlog [filter] [limit] /banlist` | Audit & logs. `/auditlog` shows newest entries first and pages long results instead of truncating; `limit` defaults to 25 and accepts up to 200. Very large results are attached as a complete `audit-log.txt`. |
 | `/firewall on\|off` | Toggle IPHub VPN screening |
 | `/lockdown on\|off\|whitelist_all` | Toggle server lockdown / whitelist all currently-connected players. `on` also instantly kicks every connected non-moderator under the lockdown playtime purge threshold (`/setlockdownplaytime` in-game, 0 = off), and silently drops messages from anyone still under it for as long as lockdown stays on. |
 | `/restart` | Restart the server (Admin only) |

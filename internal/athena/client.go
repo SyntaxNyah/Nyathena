@@ -442,7 +442,6 @@ type Client struct {
 	lastTranslateTime        time.Time      // Tracks last /translate time for cooldown
 	forcePairUID             int            // UID of the client this client is force-paired with (-1 if none)
 	forcedShowname           string         // Showname forced by a moderator ("" if none)
-	forcedShownameTier       IssuerTier     // tier of the moderator who set forcedShowname (IssuerSystem if none)
 	nameReversed             bool           // gates /reversename so it cannot double-apply
 	preReverseShowname       string         // forcedShowname before /reversename; restored by /unreversename
 	shuffledOrigCharID       int            // Original char ID before /charshuffle (-2 = not shuffled)
@@ -1381,6 +1380,8 @@ func (client *Client) clientCleanup() {
 				a.RemoveInvited(client.Uid())
 			}
 		}
+		// A disconnecting CM's area banishments die with their session.
+		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		clearVoiceRateStateForUID(client.Uid())
 		players.RemovePlayer()
 		requestPlayerCountAdvertise()
@@ -2096,6 +2097,24 @@ func (client *Client) ChangeArea(a *area.Area) bool {
 		client.SendServerMessage("You are jailed in this area")
 		return false
 	}
+	// Area banishment: IPID-keyed, and only enforced while the issuing CM is
+	// still in this area with CM status. Administrators are exempt, matching
+	// /areakick.
+	if !permissions.IsAdmin(client.Perms()) {
+		if b, ok := a.Banishment(client.Ipid()); ok && areaBanishmentActive(b, a) {
+			issuer := b.IssuerName
+			if issuer == "" {
+				issuer = fmt.Sprintf("UID %d", b.IssuerUID)
+			}
+			msg := fmt.Sprintf("You are banished from %v by %v.", a.Name(), issuer)
+			if b.Reason != "" {
+				msg += " Reason: " + b.Reason
+			}
+			msg += " They must /areaunbanish you or leave the area."
+			client.SendServerMessage(msg)
+			return false
+		}
+	}
 	// Admin-lock: a /adminlock'd area refuses everyone but administrators —
 	// even moderators and shadow mods with BYPASS_LOCK, and even invited
 	// players. Checked before the normal lock so there is no emergency-bypass or
@@ -2137,6 +2156,8 @@ func (client *Client) ChangeArea(a *area.Area) bool {
 		}
 	}
 	if client.Area() != nil {
+		// A CM's area banishments die when they leave the area.
+		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		client.liftAreaMuteOnDeparture(a)
 		addToBuffer(client, "AREA", "Left area.", false)
 		leaveVoiceForClient(client)
@@ -2458,34 +2479,11 @@ func (client *Client) ForcedShowname() string {
 	return client.forcedShowname
 }
 
-// ForcedShownameTier returns the permission tier of the moderator who set the
-// current forced showname, or IssuerSystem when none is set. Used by
-// /forcename, /unforcename and the name-shuffle commands so a moderator cannot
-// undo an admin-issued forced name.
-func (client *Client) ForcedShownameTier() IssuerTier {
-	client.mu.Lock()
-	defer client.mu.Unlock()
-	return client.forcedShownameTier
-}
-
-// SetForcedShowname sets the moderator-forced showname for the client and
-// resets the recorded issuer tier. Use SetForcedShownameBy to record the
-// issuer's tier so an admin's forced name can be protected.
+// SetForcedShowname sets the moderator-forced showname for the client.
 func (client *Client) SetForcedShowname(s string) {
-	client.SetForcedShownameBy(s, IssuerSystem)
-}
-
-// SetForcedShownameBy sets the moderator-forced showname and records which
-// permission tier issued it. Clearing the name always resets the tier to
-// IssuerSystem, so a later /forcename cannot inherit stale admin protection.
-func (client *Client) SetForcedShownameBy(s string, tier IssuerTier) {
 	client.mu.Lock()
-	defer client.mu.Unlock()
 	client.forcedShowname = s
-	if s == "" {
-		tier = IssuerSystem
-	}
-	client.forcedShownameTier = tier
+	client.mu.Unlock()
 }
 
 // ForcedIniswapInfo returns the moderator-forced iniswap character name and its
@@ -2704,6 +2702,7 @@ func (client *Client) SetEventAlertsHide(h bool) {
 // the jailed-player area-lock and area invitation checks that ChangeArea enforces.
 // Used to place a jailed player into their designated cell (both at jail time and on reconnect).
 func (client *Client) forceChangeArea(a *area.Area) {
+	client.Area().RemoveBanishmentsByIssuer(client.Uid())
 	client.liftAreaMuteOnDeparture(a)
 	addToBuffer(client, "AREA", "Left area.", false)
 	if client.Area().PlayerCount() <= 1 {

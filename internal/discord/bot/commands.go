@@ -285,9 +285,17 @@ func applicationCommands() []*discordgo.ApplicationCommand {
 		},
 		{
 			Name:        "auditlog",
-			Description: "View the server audit log.",
+			Description: "View the server audit log, newest first.",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionString, Name: "filter", Description: "Optional filter string.", Required: false},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "filter", Description: "Optional filter string.", Required: false, MaxLength: 100},
+				{
+					Type:        discordgo.ApplicationCommandOptionInteger,
+					Name:        "limit",
+					Description: "How many recent entries to show (default 25, max 200).",
+					Required:    false,
+					MinValue:    func() *float64 { v := 1.0; return &v }(),
+					MaxValue:    200,
+				},
 			},
 		},
 		{
