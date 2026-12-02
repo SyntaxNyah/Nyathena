@@ -785,7 +785,18 @@ func MudaeEnsureAccount(username string, baseSlots int, now int64) (MudaeAccount
 		VALUES(?, 'manual', ?, 1, ?)`, username, baseSlots, now); err != nil {
 		return MudaeAccount{}, err
 	}
-	return MudaeGetAccount(username)
+	account, err := MudaeGetAccount(username)
+	if err != nil {
+		return MudaeAccount{}, err
+	}
+	if account.ShowcaseSlots < 1 {
+		if _, err := db.Exec(`UPDATE MUDAE_ACCOUNTS SET SHOWCASE_SLOTS = ? WHERE USERNAME = ?`,
+			baseSlots, username); err != nil {
+			return MudaeAccount{}, err
+		}
+		account.ShowcaseSlots = baseSlots
+	}
+	return account, nil
 }
 
 // MudaeGetAccount loads an account row without creating it.
