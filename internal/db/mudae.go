@@ -1027,6 +1027,11 @@ func MudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, m
 		}
 		res.TotalIssued = storedMax
 		res.MaxSupply = storedMax
+		if err := tx.QueryRow(`SELECT MAX_SUPPLY, TOTAL_ISSUED FROM MUDAE_SUPPLY
+			WHERE CHAR_ID = ? AND RARITY_ID = ?`, characterID, rarityID).
+			Scan(&res.MaxSupply, &res.TotalIssued); err != nil {
+			return res, err
+		}
 		res.Remaining = 0
 	} else if err != nil {
 		return res, err

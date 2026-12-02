@@ -202,7 +202,7 @@ func MudaeAHOffers(listingID int64) ([]MudaeAHOffer, error) {
 		FROM MUDAE_AH_OFFERS o
 		JOIN MUDAE_COLLECTIBLES c ON c.ID = o.COLLECTIBLE_ID
 		JOIN MUDAE_CHARACTERS ch ON ch.ID = c.CHAR_ID
-		WHERE o.LISTING_ID = ? AND o.STATUS = 'pending' ORDER BY o.ID ASC`, listingID)
+		WHERE o.LISTING_ID = ? AND o.STATUS = 'pending' ORDER BY o.ID ASC LIMIT 50`, listingID)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func MudaeAHOffersForSeller(seller string) ([]MudaeAHOffer, error) {
 		JOIN MUDAE_COLLECTIBLES c ON c.ID = o.COLLECTIBLE_ID
 		JOIN MUDAE_CHARACTERS ch ON ch.ID = c.CHAR_ID
 		WHERE l.SELLER = ? AND l.STATUS = 'active' AND o.STATUS = 'pending'
-		ORDER BY o.ID ASC`, seller)
+		ORDER BY o.ID ASC LIMIT 50`, seller)
 	if err != nil {
 		return nil, err
 	}

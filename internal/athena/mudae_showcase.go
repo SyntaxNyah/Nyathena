@@ -46,7 +46,10 @@ func mudaeShowcaseRender(account, mode string, entries []db.MudaeCollectible) st
 		return sb.String()
 	}
 	for _, c := range entries {
-		sb.WriteString(fmt.Sprintf("  %d. %s\n", c.ID, mudaeCollectibleLine(c)))
+		line := mudaeCollectibleLine(c)
+		prefix := fmt.Sprintf("#%d ", c.ID)
+		line = strings.TrimPrefix(line, prefix)
+		sb.WriteString(fmt.Sprintf("  %d. %s\n", c.ID, line))
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
