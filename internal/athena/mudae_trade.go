@@ -359,6 +359,14 @@ func cmdMudaeTradeHistory(client *Client) {
 	sb.WriteString("[MUDAE] Trade history:\n")
 	for _, t := range trades {
 		sb.WriteString(fmt.Sprintf("  #%d %s ↔ %s — %s\n", t.ID, t.Initiator, t.Target, t.Status))
+		items, _ := db.MudaeAllTradeItems(t.ID)
+		for _, it := range items {
+			if c, ok, _ := db.MudaeCollectibleByID(it.CollectibleID); ok {
+				sb.WriteString(fmt.Sprintf("      %s %s (#%d) — %s\n",
+					mudaeRarity(c.RarityID).Name, mudaeCharLabel(c.CharacterName, c.CharacterStatus),
+					c.ID, it.Status))
+			}
+		}
 	}
 	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
 }

@@ -66,6 +66,7 @@ func mudaeSyncNow(archiveMissing, force bool) mudaeSyncStatus {
 		status := mudaeSyncStatus{At: time.Now(), OK: false, Message: err.Error()}
 		mudaeLastSyncPtr.Store(&status)
 		mudaeReady.Store(false)
+		db.MudaeLogSync(time.Now().Unix(), 0, 0, 0, 0, "failed", err.Error()) //nolint:errcheck
 		logger.LogErrorf("MUDAE: refusing to sync characters: %v", err)
 		return status
 	}
@@ -99,6 +100,7 @@ func mudaeSyncWithSource(source []string, archiveMissing, force bool) mudaeSyncS
 				len(source), activeBefore, minimum)
 			mudaeLastSyncPtr.Store(&status)
 			mudaeReady.Store(false)
+			db.MudaeLogSync(time.Now().Unix(), len(source), 0, 0, 0, "failed", status.Message) //nolint:errcheck
 			logger.LogErrorf("MUDAE: %s", status.Message)
 			return status
 		}
@@ -109,6 +111,7 @@ func mudaeSyncWithSource(source []string, archiveMissing, force bool) mudaeSyncS
 		status.Message = fmt.Sprintf("database sync: %v", err)
 		mudaeLastSyncPtr.Store(&status)
 		mudaeReady.Store(false)
+		db.MudaeLogSync(time.Now().Unix(), len(source), 0, 0, 0, "failed", status.Message) //nolint:errcheck
 		logger.LogErrorf("MUDAE: %s", status.Message)
 		return status
 	}
@@ -117,6 +120,7 @@ func mudaeSyncWithSource(source []string, archiveMissing, force bool) mudaeSyncS
 		status.Message = fmt.Sprintf("load active pool: %v", err)
 		mudaeLastSyncPtr.Store(&status)
 		mudaeReady.Store(false)
+		db.MudaeLogSync(time.Now().Unix(), res.SourceCount, res.Added, res.Reactivated, res.Archived, "failed", status.Message) //nolint:errcheck
 		return status
 	}
 	mudaeSetPool(active)

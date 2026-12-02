@@ -59,6 +59,20 @@ func mudaeProfileLines(username string, showPrivate bool) []string {
 	if title, err := db.MudaeEquippedTitle(username); err == nil && title != "" {
 		lines = append(lines, "  MUDAE title: "+title)
 	}
+	if items, err := db.MudaeShopPurchases(username); err == nil && len(items) > 0 {
+		var names []string
+		for _, id := range items {
+			if it, ok := mudaeShopIndex[id]; ok {
+				names = append(names, it.Name)
+			} else {
+				names = append(names, id)
+			}
+			if len(names) >= 5 {
+				break
+			}
+		}
+		lines = append(lines, "  MUDAE profile: "+strings.Join(names, ", "))
+	}
 	if showPrivate {
 		if ipid := mudaeAccountIPID(username); ipid != "" {
 			if bal, err := db.GetPebbleBalance(ipid); err == nil {

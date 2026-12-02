@@ -139,6 +139,26 @@ func MudaeTradeItems(tradeID int64) ([]MudaeTradeItem, error) {
 	return out, rows.Err()
 }
 
+// MudaeAllTradeItems returns every item recorded for a trade, including
+// completed and replaced offers, for history display.
+func MudaeAllTradeItems(tradeID int64) ([]MudaeTradeItem, error) {
+	rows, err := db.Query(`SELECT ID, TRADE_ID, SIDE, COLLECTIBLE_ID, STATUS
+		FROM MUDAE_TRADE_ITEMS WHERE TRADE_ID = ? ORDER BY ID ASC`, tradeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeTradeItem
+	for rows.Next() {
+		var it MudaeTradeItem
+		if err := rows.Scan(&it.ID, &it.TradeID, &it.Side, &it.CollectibleID, &it.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
 // mudaeReleaseTradeItems releases every offered collectible back to its owner.
 func mudaeReleaseTradeItems(tx *sql.Tx, tradeID int64, itemStatus string) error {
 	if _, err := tx.Exec(`UPDATE MUDAE_COLLECTIBLES SET STATE = 'owned'

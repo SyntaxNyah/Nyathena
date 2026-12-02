@@ -399,14 +399,17 @@ func MudaeCancelListing(seller string, listingID int64) error {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
-	var owner, status string
+	var owner, status, listingType string
 	var collectibleID int64
-	if err := tx.QueryRow(`SELECT SELLER, STATUS, COLLECTIBLE_ID FROM MUDAE_LISTINGS WHERE ID = ?`, listingID).
-		Scan(&owner, &status, &collectibleID); err != nil {
+	if err := tx.QueryRow(`SELECT SELLER, STATUS, LISTING_TYPE, COLLECTIBLE_ID FROM MUDAE_LISTINGS WHERE ID = ?`, listingID).
+		Scan(&owner, &status, &listingType, &collectibleID); err != nil {
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("listing not found")
 		}
 		return err
+	}
+	if listingType != "fixed" {
+		return fmt.Errorf("that is not a fixed-price listing")
 	}
 	if !strings.EqualFold(owner, seller) {
 		return fmt.Errorf("that listing belongs to someone else")
