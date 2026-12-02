@@ -171,6 +171,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeTitle(client, rest)
 	case "help":
 		cmdMudaeHelpCommand(client, rest)
+	case "admin":
+		cmdMudaeAdmin(client, rest)
 	case "sync":
 		cmdMudaeAdminSync(client, rest)
 	default:

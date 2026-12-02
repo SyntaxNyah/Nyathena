@@ -62,7 +62,7 @@ func cmdMudaeRoll(client *Client) {
 		client.SendServerMessage("[MUDAE] There are no obtainable characters right now.")
 		return
 	}
-	rarityID := mudaePickRarity(rand.Float64())
+	rarityID := mudaePickRarityWithWeights(mudaeEventWeightsSnapshot(), rand.Float64())
 	rarity := mudaeRarity(rarityID)
 	cfg := mudaeCfg()
 	firstEdition := cfg == nil || cfg.FirstEditionEnabled
