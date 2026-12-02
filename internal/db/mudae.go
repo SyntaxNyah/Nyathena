@@ -465,17 +465,23 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 		return res, err
 	}
 	manualArchive := make(map[int]bool, len(existing))
-	if rows, err := db.Query(`SELECT ID, MANUAL_ARCHIVE FROM MUDAE_CHARACTERS`); err == nil {
-		for rows.Next() {
-			var id, manual int
-			if err := rows.Scan(&id, &manual); err != nil {
-				rows.Close()
-				return res, err
-			}
-			manualArchive[id] = manual != 0
-		}
-		rows.Close()
+	rows, err := db.Query(`SELECT ID, MANUAL_ARCHIVE FROM MUDAE_CHARACTERS`)
+	if err != nil {
+		return res, err
 	}
+	for rows.Next() {
+		var id, manual int
+		if err := rows.Scan(&id, &manual); err != nil {
+			rows.Close()
+			return res, err
+		}
+		manualArchive[id] = manual != 0
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return res, err
+	}
+	rows.Close()
 	byLower := make(map[string]MudaeCharacter, len(existing))
 	maxID := 0
 	activeCount := 0
