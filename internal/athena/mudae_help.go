@@ -102,6 +102,7 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("\nInformation, competition and social:\n")
 		sb.WriteString("  /mudae info <character> · waifu <character> · owner <character> [rarity]\n")
 		sb.WriteString("  /mudae who <character> [rarity] — owners of each variation (e.g. Gold)\n")
+		sb.WriteString("  /mudae who <rarity> [page] — all owners of a rarity (e.g. /mudae who gold)\n")
 		sb.WriteString("  /mudae rarity [character] [rarity] · history <character> [page]\n")
 		sb.WriteString("  /mudae value <id> · serial <id> · active [page] · archived [page]\n")
 		sb.WriteString("  /mudae leaderboard [rarity|rarest|collection|unique|jackpot|completion|trades|pebbles|value|luck] [page]\n")

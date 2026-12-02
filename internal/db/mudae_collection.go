@@ -107,6 +107,35 @@ func MudaeCollectionPage(owner string, offset, limit int) ([]MudaeCollectible, e
 	return out, rows.Err()
 }
 
+// MudaeCollectiblesByRarity returns a page of live collectibles of one rarity,
+// joined with their characters and owners. It powers the global ownership
+// lookup (/mudae who gold).
+func MudaeCollectiblesByRarity(rarityID, offset, limit int) ([]MudaeCollectible, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 25
+	}
+	rows, err := db.Query(mudaeCollectibleSelect+`
+		WHERE c.RARITY_ID = ? AND c.REMOVED = 0
+		ORDER BY c.ACQUIRED_AT ASC, c.ID ASC
+		LIMIT ? OFFSET ?`, rarityID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeCollectible
+	for rows.Next() {
+		c, err := scanMudaeCollectible(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // MudaeRarestCollectibles returns the owner's rarest collectibles, using First
 // Edition and acquisition date as tie-breakers. This powers /showcase auto.
 func MudaeRarestCollectibles(owner string, limit int) ([]MudaeCollectible, error) {

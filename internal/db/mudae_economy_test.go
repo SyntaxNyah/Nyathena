@@ -326,3 +326,40 @@ func TestMudaeFranchiseProgressCountsOwnedCharacters(t *testing.T) {
 		t.Fatalf("unexpected franchise progress: %+v", counts)
 	}
 }
+
+func TestMudaeCollectiblesByRarityFiltersOwners(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"GoldChar", "SilverChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	mudaeTestUser(t, "bob", "ip-bob")
+	goldID := mudaeTestCollectible(t, "alice", "ip-alice", "GoldChar", 8, now)
+	silverID := mudaeTestCollectible(t, "bob", "ip-bob", "SilverChar", 6, now+1)
+
+	rows, err := MudaeCollectiblesByRarity(8, 0, 10)
+	if err != nil {
+		t.Fatalf("collectibles by rarity: %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != goldID || rows[0].Owner != "alice" {
+		t.Fatalf("unexpected gold rows: %+v", rows)
+	}
+	if rows[0].CharacterName != "GoldChar" || rows[0].RarityID != 8 {
+		t.Fatalf("unexpected gold collectible join: %+v", rows[0])
+	}
+	rows, err = MudaeCollectiblesByRarity(6, 0, 10)
+	if err != nil {
+		t.Fatalf("collectibles by rarity: %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != silverID || rows[0].Owner != "bob" {
+		t.Fatalf("unexpected silver rows: %+v", rows)
+	}
+	rows, err = MudaeCollectiblesByRarity(8, 1, 10)
+	if err != nil {
+		t.Fatalf("collectibles by rarity offset: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("expected no rows past the first page, got %+v", rows)
+	}
+}

@@ -60,29 +60,38 @@ func cmdMudaeWaifu(client *Client, args []string) {
 	cmdMudaeInfo(client, args)
 }
 
-// cmdMudaeOwner lists current owners of a character. An optional rarity
-// filters the result, e.g. /mudae who Rena gold.
+// cmdMudaeOwner lists current owners of a character or of a whole rarity.
+// Examples: /mudae who Rena gold and /mudae who gold.
 func cmdMudaeOwner(client *Client, args []string) {
 	if len(args) == 0 {
-		client.SendServerMessage("Usage: /mudae who <character> [rarity] (example: /mudae who Rena gold)")
+		client.SendServerMessage("Usage: /mudae who <character> [rarity] or /mudae who <rarity> [page]")
 		return
 	}
 	name := strings.TrimSpace(strings.Join(args, " "))
-	rarityID := -1
-	char, found := mudaeFindCharacter(name)
-	if !found {
-		var ok bool
-		name, rarityID, ok = parseMudaeWhoArgs(args)
-		if !ok {
-			client.SendServerMessage("Usage: /mudae who <character> [rarity] (example: /mudae who Rena gold)")
-			return
-		}
-		char, found = mudaeFindCharacter(name)
+	if char, exact, err := db.MudaeCharacterByName(name); err == nil && exact {
+		mudaePrintCharacterOwners(client, char, -1)
+		return
 	}
+	if rarityID, page, ok := parseMudaeRarityPage(args); ok {
+		mudaePrintRarityOwners(client, rarityID, page)
+		return
+	}
+	name, rarityID, ok := parseMudaeWhoArgs(args)
+	if !ok {
+		client.SendServerMessage("Usage: /mudae who <character> [rarity] (example: /mudae who Rena gold)")
+		return
+	}
+	char, found := mudaeFindCharacter(name)
 	if !found {
 		client.SendServerMessage(fmt.Sprintf("[MUDAE] No single character matched %q.", name))
 		return
 	}
+	mudaePrintCharacterOwners(client, char, rarityID)
+}
+
+// mudaePrintCharacterOwners renders the owners of one character, optionally
+// filtered to a single rarity.
+func mudaePrintCharacterOwners(client *Client, char db.MudaeCharacter, rarityID int) {
 	owners, err := db.MudaeCharacterOwners(char.ID)
 	if err != nil {
 		client.SendServerMessage("[MUDAE] Could not read owners.")
@@ -116,6 +125,47 @@ func cmdMudaeOwner(client *Client, args []string) {
 	}
 	if len(owners) == limit {
 		sb.WriteString("  (showing the first 30)")
+	}
+	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
+}
+
+// mudaePrintRarityOwners renders a paginated global list of who owns a rarity,
+// for example every Gold collectible in the server.
+func mudaePrintRarityOwners(client *Client, rarityID, page int) {
+	const pageSize = 25
+	r := mudaeRarity(rarityID)
+	rows, err := db.MudaeCollectiblesByRarity(rarityID, (page-1)*pageSize, pageSize+1)
+	if err != nil {
+		client.SendServerMessage("[MUDAE] Could not read owners.")
+		return
+	}
+	hasMore := len(rows) > pageSize
+	if hasMore {
+		rows = rows[:pageSize]
+	}
+	label := strings.ToUpper(r.Name)
+	if len(rows) == 0 {
+		if page > 1 {
+			client.SendServerMessage(fmt.Sprintf("[MUDAE] No %s collectibles on page %d.", label, page))
+		} else {
+			client.SendServerMessage(fmt.Sprintf("[MUDAE] Nobody currently owns a %s collectible.", label))
+		}
+		return
+	}
+	var sb strings.Builder
+	if page > 1 {
+		sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s collectibles (page %d):\n", label, page))
+	} else {
+		sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s collectibles:\n", label))
+	}
+	for _, c := range rows {
+		sb.WriteString("  " + mudaeCollectibleLine(c) + " — " + c.Owner + "\n")
+	}
+	if page > 1 {
+		sb.WriteString(fmt.Sprintf("  Previous page: /mudae who %s %d\n", r.Key, page-1))
+	}
+	if hasMore {
+		sb.WriteString(fmt.Sprintf("  Next page: /mudae who %s %d\n", r.Key, page+1))
 	}
 	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
 }

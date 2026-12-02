@@ -89,6 +89,29 @@ func TestMudaeWhoArgsRarityFilters(t *testing.T) {
 	}
 }
 
+func TestMudaeRarityPageArgs(t *testing.T) {
+	tests := []struct {
+		args   []string
+		rarity int
+		page   int
+		ok     bool
+	}{
+		{[]string{"gold"}, 8, 1, true},
+		{[]string{"Gold", "2"}, 8, 2, true},
+		{[]string{"gold", "0"}, -1, 0, false},
+		{[]string{"gold", "Rena"}, -1, 0, false},
+		{[]string{"Rena", "gold"}, -1, 0, false},
+		{[]string{}, -1, 0, false},
+	}
+	for _, tc := range tests {
+		rarity, page, ok := parseMudaeRarityPage(tc.args)
+		if rarity != tc.rarity || page != tc.page || ok != tc.ok {
+			t.Fatalf("parseMudaeRarityPage(%q) = (%d, %d, %v), want (%d, %d, %v)",
+				tc.args, rarity, page, ok, tc.rarity, tc.page, tc.ok)
+		}
+	}
+}
+
 func TestMudaeGlobalAnnouncementThreshold(t *testing.T) {
 	withMudaeConfig(t, func(c *settings.MudaeConfig) {
 		c.GlobalAnnounceBelowPercent = 1.0

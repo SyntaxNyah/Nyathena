@@ -141,7 +141,9 @@ Highlights:
 - Character-for-character AH: `/mudae auctionhouse trade ...`
 - Information: `info`, `waifu`, `owner`, `who`, `rarity`, `history`, `value`,
   `serial`, `active`, `archived`. `/mudae who <character> [rarity]` shows who
-  owns each variation, for example `/mudae who Rena gold`.
+  owns each variation, for example `/mudae who Rena gold`. Use
+  `/mudae who <rarity> [page]` to list every owner of a rarity, for example
+  `/mudae who gold`.
 - Competition: `leaderboard ...`, `achievements`, `franchises`, `battle`,
   `compare`, `vote`, `popularity`, `level`
 - Profile: `/profile <account>` includes MUDAE totals, points, title, showcase

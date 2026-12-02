@@ -124,7 +124,8 @@ sync completes.
 - **Pool lookup:** `/mudae pool <character> [rarity]` shows exactly how many
   copies of each rarity remain, including sold-out/retired status.
 - **Ownership lookup:** `/mudae who <character> [rarity]` lists who owns each
-  variation, for example `/mudae who Rena gold`.
+  variation, for example `/mudae who Rena gold`; `/mudae who <rarity> [page]`
+  lists every owner of that rarity, for example `/mudae who gold`.
 - **Collections and showcases:** `/mudae collection`, favourites, wishlists,
   locks, custom/automatic showcases and permanent slot upgrades.
 - **Trading and sales:** `/mudae trade`, `/mudae sell <id> <price>`,

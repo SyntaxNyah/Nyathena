@@ -18,6 +18,7 @@ package athena
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/MangosArentLiterature/Athena/internal/db"
@@ -133,6 +134,30 @@ func parseMudaeWhoArgs(args []string) (string, int, bool) {
 		}
 	}
 	return parseMudaeCharacterAndRarity(args)
+}
+
+// parseMudaeRarityPage recognises a rarity-only ownership query, optionally
+// followed by a page number: "gold" or "gold 2".
+func parseMudaeRarityPage(args []string) (int, int, bool) {
+	if len(args) == 0 || len(args) > 2 {
+		return -1, 0, false
+	}
+	r, ok := mudaeRarityByKey(args[0])
+	if !ok {
+		return -1, 0, false
+	}
+	page := 1
+	if len(args) == 2 {
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1 {
+			return -1, 0, false
+		}
+		page = n
+	}
+	if page > 100000 {
+		page = 100000
+	}
+	return r.ID, page, true
 }
 
 // mudaeFindCharacter resolves a character by exact name, then by the first
