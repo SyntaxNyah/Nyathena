@@ -298,9 +298,13 @@ func ReloadConfig() (string, error) {
 
 	newCDNs := settings.LoadCDNs()
 	newBotContent, err := loadBotContent()
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	if candidate, err := settings.GetConfig(); err == nil {
-		if _, err := parseBotOptions(candidate); err != nil { return "", err }
+		if _, err := parseBotOptions(candidate); err != nil {
+			return "", err
+		}
 	}
 
 	// 8ball.txt and the automod wordlist are optional; load failures leave the
@@ -362,6 +366,7 @@ func ReloadConfig() (string, error) {
 		}
 		setCharacters(newChars)
 		changes = append(changes, fmt.Sprintf("characters.txt (+%d)", len(newChars)-len(oldChars)))
+		go mudaeReloadSync(newChars)
 	}
 
 	if !equalStrSlices(getMusicList(), newMusic) {

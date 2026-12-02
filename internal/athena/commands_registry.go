@@ -19,6 +19,7 @@ package athena
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
@@ -35,6 +36,7 @@ type Command struct {
 	pebbleCmd  bool   // when true, command requires Pebble Mode
 	economyCmd bool   // when true, command requires either casino or Pebble Mode
 	accountCmd bool   // when true, command requires the account system (works without EnableCasino so long as EnableAccounts is true)
+	mudaeCmd   bool   // when true, command requires MUDAE
 	voiceCmd   bool   // when true, command is hidden/disabled if EnableVoice is false
 	category   string // help category (e.g. "general", "casino", "punishment")
 	publicHelp bool   // when true, command is listed in /help (and /help <cmd> shows usage) for everyone, even users who lack reqPerms
@@ -1161,12 +1163,12 @@ func initCommands() {
 			category: "admin",
 		},
 		"resetemergencypass": {
-			handler:	cmdResetEmergencyPassword,
-			minArgs:	2,
-			usage:		"Usage: /resetemergencypass <username> <new_emergencypassword>",
-			desc:		"Resets the emergency password for the given account.",
-			reqPerms:	permissions.PermissionField["ADMIN"],
-			category:	"admin",
+			handler:  cmdResetEmergencyPassword,
+			minArgs:  2,
+			usage:    "Usage: /resetemergencypass <username> <new_emergencypassword>",
+			desc:     "Resets the emergency password for the given account.",
+			reqPerms: permissions.PermissionField["ADMIN"],
+			category: "admin",
 		},
 		"roll": {
 			handler:  cmdRoll,
@@ -2719,31 +2721,31 @@ func initCommands() {
 			category:   "account",
 		},
 		"setemergencypassword": {
-			handler:	cmdSetEmergencyPassword,
-			minArgs:	2,
-			usage:		"Usage: /setemergencypassword <emergencypassword> <confirmemergencypassword>",
-			desc:		"Add an emergency backup password to an existing account. To change, use /resetemergencypassword. The emergency password can be used to override and change the default password. Use sparingly.",
-			reqPerms:	permissions.PermissionField["NONE"],
+			handler:    cmdSetEmergencyPassword,
+			minArgs:    2,
+			usage:      "Usage: /setemergencypassword <emergencypassword> <confirmemergencypassword>",
+			desc:       "Add an emergency backup password to an existing account. To change, use /resetemergencypassword. The emergency password can be used to override and change the default password. Use sparingly.",
+			reqPerms:   permissions.PermissionField["NONE"],
 			accountCmd: true,
-			category:	"account",
+			category:   "account",
 		},
 		"resetemergencypassword": {
-			handler:	cmdUserResetEmergencyPassword,
-			minArgs:	3,
-			usage:		"Usage: /resetemergencypassword <oldemergencypassword> <newemergencypassword> <confirmemergencypassword>",
-			desc:		"Reset your emergency password. You need your original emergency password for this.",
-			reqPerms:	permissions.PermissionField["NONE"],
+			handler:    cmdUserResetEmergencyPassword,
+			minArgs:    3,
+			usage:      "Usage: /resetemergencypassword <oldemergencypassword> <newemergencypassword> <confirmemergencypassword>",
+			desc:       "Reset your emergency password. You need your original emergency password for this.",
+			reqPerms:   permissions.PermissionField["NONE"],
 			accountCmd: true,
-			category:	"account",
+			category:   "account",
 		},
 		"resetpassword": {
-			handler:	cmdUserResetPassword,
-			minArgs:	3,
-			usage:		"Usage: /resetpassword <emergencypassword> <newpassword> <confirmpassword>",
-			desc:		"Reset your password. You need your emergency password for this.",
-			reqPerms:	permissions.PermissionField["NONE"],
+			handler:    cmdUserResetPassword,
+			minArgs:    3,
+			usage:      "Usage: /resetpassword <emergencypassword> <newpassword> <confirmpassword>",
+			desc:       "Reset your password. You need your emergency password for this.",
+			reqPerms:   permissions.PermissionField["NONE"],
 			accountCmd: true,
-			category:	"account",
+			category:   "account",
 		},
 		"verify": {
 			handler:  cmdVerify,
@@ -3621,6 +3623,7 @@ func initCommands() {
 		},
 	}
 	registerPebbleCommands()
+	registerMudaeCommands()
 }
 
 // helpCategory describes a top-level /help section visible to players.
@@ -3639,6 +3642,7 @@ var helpCategoryList = []helpCategory{
 	{"minigames", "🎲", "Mini-games", "Deathroll, Hangman, Hot Potato, Quick Draw, Russian Roulette, Typing Race, giveaways."},
 	{"mafia", "🕵️", "Mafia / Werewolf", "Social-deduction minigame with roles, votes and night actions."},
 	{"pebble", "🪨", "Pebble Mode", "Casual mini-games, daily activities, the duck pond, and world events."},
+	{"mudae", "🎴", "MUDAE", "Character rolling, collections, showcases, trading and auctions."},
 	{"casino", "🎰", "Casino", "Legacy casino — Blackjack, Poker, Slots, Roulette, Chips and stakes."},
 	{"chips", "💰", "Economy", "Pebble shop / legacy chip shop, tags, and balance commands."},
 	{"jobs", "💼", "Jobs", "Earn Pebbles (Pebble Mode) or chips (Casino) — cooldown-based jobs."},
@@ -3669,7 +3673,7 @@ func clientCanUseCommand(client *Client, name string, cmd Command) bool {
 
 // commandModeAllowed applies the server-wide feature gates for a command.
 // Centralising the checks keeps runtime dispatch and /help visibility in sync.
-func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn bool) bool {
+func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, mudaeOn bool) bool {
 	if cmd.casinoCmd && !casinoOn {
 		return false
 	}
@@ -3686,6 +3690,9 @@ func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn boo
 	if cmd.accountCmd && !accountsOn && !(pebbleOn && cmd.pebbleCmd) {
 		return false
 	}
+	if cmd.mudaeCmd && !mudaeOn {
+		return false
+	}
 	if cmd.voiceCmd && !voiceOn {
 		return false
 	}
@@ -3700,8 +3707,25 @@ func ParseCommand(client *Client, command string, args []string) {
 	// or the standalone account system is enabled.
 	accountsEnabled := config != nil && (config.CasinoOn() || config.EnableAccounts)
 	voiceEnabledNow := config != nil && config.EnableVoice
+	mudaeEnabledNow := config != nil && config.MudaeOn()
 
 	if command == "help" {
+		// /help mudae [page] uses a dedicated paginated renderer. Handle it
+		// before the generic single-category path so a page argument works.
+		if len(args) >= 1 && strings.EqualFold(args[0], "mudae") {
+			if !mudaeEnabledNow {
+				client.SendServerMessage("MUDAE is not enabled on this server.")
+				return
+			}
+			page := 1
+			if len(args) >= 2 {
+				if n, err := strconv.Atoi(args[1]); err == nil {
+					page = n
+				}
+			}
+			client.SendServerMessage(renderMudaeHelp(client, page))
+			return
+		}
 		// /help <category|command> — drill down into a category or show command usage
 		if len(args) == 1 {
 			cmdName := strings.ToLower(args[0])
@@ -3726,7 +3750,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						if cmd.category != cat.name {
 							continue
 						}
-						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow) {
+						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
 							continue
 						}
 						if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {
@@ -3746,7 +3770,7 @@ func ParseCommand(client *Client, command string, args []string) {
 
 			// Not a category — try to look up as a specific command
 			cmd, exists := Commands[cmdName]
-			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow) {
+			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
 				if clientCanUseCommand(client, cmdName, cmd) || cmd.publicHelp {
 					client.SendServerMessage(cmd.usage)
 				} else {
@@ -3790,7 +3814,7 @@ func ParseCommand(client *Client, command string, args []string) {
 				if cmd.category != cat.name {
 					continue
 				}
-				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow) {
+				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
 					continue
 				}
 				if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {
@@ -3837,6 +3861,10 @@ func ParseCommand(client *Client, command string, args []string) {
 	}
 	if cmd.accountCmd && !accountsEnabled && !(pebbleEnabledNow && cmd.pebbleCmd) {
 		client.SendServerMessage("The player account system is not enabled on this server.")
+		return
+	}
+	if cmd.mudaeCmd && !mudaeEnabledNow {
+		client.SendServerMessage("MUDAE is not enabled on this server.")
 		return
 	}
 	if cmd.voiceCmd && !voiceEnabledNow {

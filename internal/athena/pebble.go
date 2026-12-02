@@ -492,7 +492,7 @@ func renderPebbleHelp(client *Client, casinoOn, pebbleOn, accountsOn, voiceOn bo
 			if !ok {
 				continue
 			}
-			if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn) {
+			if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn, config != nil && config.MudaeOn()) {
 				continue
 			}
 			if !clientCanUseCommand(client, name, cmd) && !cmd.publicHelp {

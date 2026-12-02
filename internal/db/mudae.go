@@ -613,6 +613,37 @@ func MudaeActiveCount() (int, error) {
 	return n, nil
 }
 
+// MudaeSearchCharacters returns up to limit characters whose name contains
+// query, case-insensitively. The query is escaped so user input cannot inject
+// LIKE wildcards.
+func MudaeSearchCharacters(query string, limit int) ([]MudaeCharacter, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	escaped := strings.ReplaceAll(query, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `%`, `\%`)
+	escaped = strings.ReplaceAll(escaped, `_`, `\_`)
+	like := "%" + strings.ToLower(escaped) + "%"
+	rows, err := db.Query(`SELECT ID, NAME, NAME_LOWER, SPRITE, SOURCE_INDEX, STATUS,
+		FIRST_IMPORTED_AT, LAST_SYNCED_AT, UNOBTAINABLE_AT, REACTIVATED_AT, FRANCHISE
+		FROM MUDAE_CHARACTERS WHERE NAME_LOWER LIKE ? ESCAPE '\'
+		ORDER BY STATUS = 'active' DESC, NAME ASC LIMIT ?`, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MudaeCharacter
+	for rows.Next() {
+		var c MudaeCharacter
+		if err := rows.Scan(&c.ID, &c.Name, &c.NameLower, &c.Sprite, &c.SourceIndex, &c.Status,
+			&c.FirstImportedAt, &c.LastSyncedAt, &c.UnobtainableAt, &c.ReactivatedAt, &c.Franchise); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // MudaeSupplyFor returns the supply row for a character/rarity pair. When no
 // row exists yet, it returns the configured default row without writing.
 func MudaeSupplyFor(characterID, rarityID int, defaultMax int64) (MudaeSupply, error) {
@@ -740,6 +771,49 @@ func MudaeLogAdmin(actor, action, target, details string, at int64) error {
 		(ACTOR, ACTION, TARGET, DETAILS, CREATED_AT)
 		VALUES(?, ?, ?, ?, ?)`, actor, action, target, details, at)
 	return err
+}
+
+// MudaeClaimReward atomically reserves a daily/weekly claim and credits the
+// reward to the shared Pebble ledger. Either both happen or neither does.
+func MudaeClaimReward(username, kind string, cooldownSeconds, now int64, pebbleIPID string, amount int64) (bool, int64, int64, error) {
+	if db == nil {
+		return false, 0, 0, fmt.Errorf("database unavailable")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return false, 0, 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_CLAIMS(USERNAME, KIND, LAST_AT) VALUES(?, ?, 0)`,
+		username, kind); err != nil {
+		return false, 0, 0, err
+	}
+	var last int64
+	if err := tx.QueryRow(`SELECT LAST_AT FROM MUDAE_CLAIMS WHERE USERNAME = ? AND KIND = ?`,
+		username, kind).Scan(&last); err != nil {
+		return false, 0, 0, err
+	}
+	if cooldownSeconds > 0 && last > 0 && now < last+cooldownSeconds {
+		return false, last + cooldownSeconds - now, 0, nil
+	}
+	if _, err := tx.Exec(`UPDATE MUDAE_CLAIMS SET LAST_AT = ? WHERE USERNAME = ? AND KIND = ?`,
+		now, username, kind); err != nil {
+		return false, 0, 0, err
+	}
+	var balance int64
+	if amount > 0 && pebbleIPID != "" {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, pebbleIPID); err != nil {
+			return false, 0, 0, err
+		}
+		if err := tx.QueryRow(`UPDATE PEBBLES SET BALANCE = MIN(BALANCE + ?, ?)
+			WHERE IPID = ? RETURNING BALANCE`, amount, MaxPebbleBalance, pebbleIPID).Scan(&balance); err != nil {
+			return false, 0, 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, 0, err
+	}
+	return true, 0, balance, nil
 }
 
 // MudaeRoll performs one fully atomic roll. It reserves the cooldown, checks

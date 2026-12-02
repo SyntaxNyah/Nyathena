@@ -600,6 +600,9 @@ func NewServer(conf *settings.Config) (*Server, error) {
 
 	initCommands()
 	validateCommands()
+	// MUDAE startup synchronisation runs on a background goroutine; server
+	// boot never waits for it, and rolling remains disabled until it finishes.
+	initMudae(conf)
 	// Load console-authored custom commands (opt-in via enable_custom_commands).
 	// Non-fatal: a malformed definition file is logged and the server continues
 	// without that command, so a bad file never prevents startup (operators fix
