@@ -18,6 +18,7 @@ package athena
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,6 +111,14 @@ func cmdMudaeBuy(client *Client, args []string) {
 	if strings.EqualFold(args[0], "showcase") {
 		cmdMudaeBuyShowcase(client)
 		return
+	}
+	// A numeric argument is an auction-house listing ID; cosmetic items use
+	// their textual IDs. This keeps /mudae buy usable for both surfaces.
+	if len(args) == 1 {
+		if id, err := strconv.ParseInt(args[0], 10, 64); err == nil && id > 0 {
+			cmdMudaeBuyListing(client, id)
+			return
+		}
 	}
 	username, ok := mudaeRequireAccount(client)
 	if !ok {

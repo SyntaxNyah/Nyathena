@@ -103,6 +103,34 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeShop(client, rest)
 	case "buy":
 		cmdMudaeBuy(client, rest)
+	case "sell":
+		cmdMudaeSell(client, rest)
+	case "market":
+		cmdMudaeMarket(client, rest)
+	case "listings":
+		cmdMudaeListings(client)
+	case "unlist":
+		cmdMudaeUnlist(client, rest)
+	case "sales":
+		cmdMudaeTransactionsHistory(client, "from", "sales")
+	case "purchases":
+		cmdMudaeTransactionsHistory(client, "to", "purchases")
+	case "trade":
+		cmdMudaeTrade(client, rest)
+	case "offer":
+		cmdMudaeOffer(client, rest)
+	case "request":
+		cmdMudaeRequest(client, rest)
+	case "accept":
+		cmdMudaeAccept(client, rest)
+	case "decline":
+		cmdMudaeDecline(client, rest)
+	case "cancel":
+		cmdMudaeCancel(client, rest)
+	case "trades":
+		cmdMudaeTrades(client)
+	case "tradehistory":
+		cmdMudaeTradeHistory(client)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":
