@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/db"
@@ -109,6 +110,26 @@ func TestMudaeRarityPageArgs(t *testing.T) {
 			t.Fatalf("parseMudaeRarityPage(%q) = (%d, %d, %v), want (%d, %d, %v)",
 				tc.args, rarity, page, ok, tc.rarity, tc.page, tc.ok)
 		}
+	}
+}
+
+func TestMudaeCollectibleLineSeparatesTags(t *testing.T) {
+	at := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC).Unix()
+	got := mudaeCollectibleLine(db.MudaeCollectible{
+		ID: 9, RarityID: 2, CharacterName: "one", FirstEdition: true,
+		State: "owned", AcquiredAt: at,
+	})
+	want := `#9 "one" — RARE · ✦FE · 2026-12-02`
+	if got != want {
+		t.Fatalf("collectible line = %q, want %q", got, want)
+	}
+	got = mudaeCollectibleLine(db.MudaeCollectible{
+		ID: 10, RarityID: 2, CharacterName: "one", CharacterStatus: db.MudaeStatusUnobtainable,
+		FirstEdition: true, Locked: true, State: "owned", AcquiredAt: at,
+	})
+	want = `#10 "one" — RARE · [UNOBTAINABLE] · ✦FE · 🔒 · 2026-12-02`
+	if got != want {
+		t.Fatalf("tagged collectible line = %q, want %q", got, want)
 	}
 }
 

@@ -137,7 +137,8 @@ func MudaeCollectiblesByRarity(rarityID, offset, limit int) ([]MudaeCollectible,
 }
 
 // MudaeRarestCollectibles returns the owner's rarest collectibles, using First
-// Edition and acquisition date as tie-breakers. This powers /showcase auto.
+// Edition and acquisition date as tie-breakers. It powers /showcase auto and
+// /mudae rarest.
 func MudaeRarestCollectibles(owner string, limit int) ([]MudaeCollectible, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 15

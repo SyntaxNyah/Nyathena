@@ -121,7 +121,7 @@ func mudaePrintCharacterOwners(client *Client, char db.MudaeCharacter, rarityID 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s:\n", label))
 	for _, c := range owners {
-		sb.WriteString("  " + mudaeCollectibleLine(c) + " — " + c.Owner + "\n")
+		sb.WriteString("  " + mudaeCollectibleLine(c) + " · owner: " + c.Owner + "\n")
 	}
 	if len(owners) == limit {
 		sb.WriteString("  (showing the first 30)")
@@ -159,7 +159,7 @@ func mudaePrintRarityOwners(client *Client, rarityID, page int) {
 		sb.WriteString(fmt.Sprintf("[MUDAE] Current owners of %s collectibles:\n", label))
 	}
 	for _, c := range rows {
-		sb.WriteString("  " + mudaeCollectibleLine(c) + " — " + c.Owner + "\n")
+		sb.WriteString("  " + mudaeCollectibleLine(c) + " · owner: " + c.Owner + "\n")
 	}
 	if page > 1 {
 		sb.WriteString(fmt.Sprintf("  Previous page: /mudae who %s %d\n", r.Key, page-1))

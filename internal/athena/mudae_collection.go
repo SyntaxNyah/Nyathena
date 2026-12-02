@@ -26,32 +26,32 @@ import (
 )
 
 // mudaeCollectibleLine renders one collectible consistently across collection,
-// inventory, showcase and marketplace output.
+// inventory, showcase and marketplace output. The character name is quoted and
+// separated from its rarity, tags and acquisition date so it cannot be read as
+// one phrase.
 func mudaeCollectibleLine(c db.MudaeCollectible) string {
 	rarity := mudaeRarity(c.RarityID)
-	var tags []string
+	var meta []string
+	meta = append(meta, strings.ToUpper(rarity.Name))
+	if c.CharacterStatus == db.MudaeStatusUnobtainable {
+		meta = append(meta, "[UNOBTAINABLE]")
+	}
 	if c.FirstEdition {
-		tags = append(tags, "✦FE")
+		meta = append(meta, "✦FE")
 	}
 	if c.Locked {
-		tags = append(tags, "🔒")
+		meta = append(meta, "🔒")
 	}
 	if c.State != "owned" {
-		tags = append(tags, "["+strings.ToUpper(c.State)+"]")
+		meta = append(meta, "["+strings.ToUpper(c.State)+"]")
 	}
 	if c.Removed {
-		tags = append(tags, "[REMOVED]")
+		meta = append(meta, "[REMOVED]")
 	}
-	tagText := ""
-	if len(tags) > 0 {
-		tagText = " " + strings.Join(tags, " ")
-	}
-	date := ""
 	if c.AcquiredAt > 0 {
-		date = " — " + time.Unix(c.AcquiredAt, 0).UTC().Format("2006-01-02")
+		meta = append(meta, time.Unix(c.AcquiredAt, 0).UTC().Format("2006-01-02"))
 	}
-	return fmt.Sprintf("#%d %s %s%s%s",
-		c.ID, strings.ToUpper(rarity.Name), mudaeCharLabel(c.CharacterName, c.CharacterStatus), tagText, date)
+	return fmt.Sprintf("#%d \"%s\" — %s", c.ID, c.CharacterName, strings.Join(meta, " · "))
 }
 
 // mudaeCollectionPageSize returns the configured page size, clamped.
@@ -152,6 +152,57 @@ func cmdMudaeCollection(client *Client, args []string) {
 	}
 	if page < pages {
 		sb.WriteString(fmt.Sprintf("Next: /mudae collection %s %d", account, page+1))
+	}
+	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
+}
+
+// cmdMudaeRarest handles /mudae rarest [account]. It is a read-only view of a
+// player's ten rarest collectibles, ordered by rarity, First Edition, then
+// acquisition date.
+func cmdMudaeRarest(client *Client, args []string) {
+	if !mudaeOn() {
+		client.SendServerMessage("MUDAE is not enabled on this server.")
+		return
+	}
+	if len(args) > 1 {
+		client.SendServerMessage("Usage: /mudae rarest [account]")
+		return
+	}
+	account := ""
+	if len(args) == 1 {
+		account = strings.TrimSpace(args[0])
+	}
+	if account == "" {
+		account = mudaeAccountName(client)
+		if account == "" {
+			client.SendServerMessage("Usage: /mudae rarest <account>\nLog in to view your own rarest collectibles.")
+			return
+		}
+	} else {
+		resolved, err := mudaeResolveAccount(account)
+		if err != nil {
+			client.SendServerMessage("No such account. MUDAE collections are keyed by AO account name.")
+			return
+		}
+		account = resolved
+	}
+	if mudaeRateLimited(mudaeAccountName(client), "rarest", mudaeInfoRateLimit()) {
+		client.SendServerMessage("[MUDAE] Please wait a moment before checking collections again.")
+		return
+	}
+	rows, err := db.MudaeRarestCollectibles(account, 10)
+	if err != nil {
+		client.SendServerMessage("[MUDAE] Could not read that collection.")
+		return
+	}
+	if len(rows) == 0 {
+		client.SendServerMessage(fmt.Sprintf("[MUDAE] %s has no collectibles yet.", account))
+		return
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("[MUDAE] %s's 10 rarest collectibles:\n", account))
+	for i, c := range rows {
+		sb.WriteString(fmt.Sprintf("  %d. %s\n", i+1, mudaeCollectibleLine(c)))
 	}
 	client.SendServerMessage(strings.TrimRight(sb.String(), "\n"))
 }

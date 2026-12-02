@@ -363,3 +363,30 @@ func TestMudaeCollectiblesByRarityFiltersOwners(t *testing.T) {
 		t.Fatalf("expected no rows past the first page, got %+v", rows)
 	}
 }
+
+func TestMudaeRarestCollectiblesOrdersByRarity(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"CommonChar", "GoldChar", "LegendaryChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	commonID := mudaeTestCollectible(t, "alice", "ip-alice", "CommonChar", 0, now)
+	goldID := mudaeTestCollectible(t, "alice", "ip-alice", "GoldChar", 8, now+1)
+	legendaryID := mudaeTestCollectible(t, "alice", "ip-alice", "LegendaryChar", 9, now+2)
+
+	rows, err := MudaeRarestCollectibles("alice", 2)
+	if err != nil {
+		t.Fatalf("rarest collectibles: %v", err)
+	}
+	if len(rows) != 2 || rows[0].ID != legendaryID || rows[1].ID != goldID {
+		t.Fatalf("unexpected top two rarest: %+v", rows)
+	}
+	rows, err = MudaeRarestCollectibles("alice", 10)
+	if err != nil {
+		t.Fatalf("rarest collectibles: %v", err)
+	}
+	if len(rows) != 3 || rows[0].ID != legendaryID || rows[1].ID != goldID || rows[2].ID != commonID {
+		t.Fatalf("unexpected full rarity order: %+v", rows)
+	}
+}

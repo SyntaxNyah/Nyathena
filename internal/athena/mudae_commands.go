@@ -31,7 +31,7 @@ func registerMudaeCommands() {
 	RegisterCommand("mudae", Command{
 		handler:    cmdMudae,
 		minArgs:    0,
-		usage:      "Usage: /mudae [roll|balance|pool|supply|who|help|...]",
+		usage:      "Usage: /mudae [roll|balance|pool|supply|who|rarest|help|...]",
 		desc:       "MUDAE character collection: roll, collect, showcase, trade, auction and sell characters.",
 		reqPerms:   permissions.PermissionField["NONE"],
 		mudaeCmd:   true,
@@ -72,7 +72,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 	case "info", "waifu", "owner", "owners", "who", "holders", "rarity", "history", "value", "serial",
 		"active", "archived", "leaderboard", "leaderboards", "lb",
 		"achievements", "achievement", "franchises", "franchise",
-		"popularity", "popular", "trades", "tradehistory", "battle", "compare", "count":
+		"popularity", "popular", "trades", "tradehistory", "battle", "compare", "count",
+		"rarest", "top10":
 		if mudaeRateLimited(mudaeAccountName(client), "info", mudaeInfoRateLimit()) {
 			client.SendServerMessage("[MUDAE] Please wait a moment before using that command again.")
 			return
@@ -89,6 +90,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeRichest(client)
 	case "collection":
 		cmdMudaeCollection(client, rest)
+	case "rarest", "top10":
+		cmdMudaeRarest(client, rest)
 	case "inventory":
 		cmdMudaeInventory(client, rest)
 	case "count":
@@ -235,6 +238,7 @@ func mudaePrintIntro(client *Client) {
 	sb.WriteString("\n  /mudae roll — roll a character\n")
 	sb.WriteString("  /mudae pool <character> [rarity] — check remaining lifetime supply\n")
 	sb.WriteString("  /mudae who <character> [rarity] — see who owns each variation\n")
+	sb.WriteString("  /mudae rarest [account] — view a player's 10 rarest collectibles\n")
 	sb.WriteString("  /mudae balance — Pebbles balance\n")
 	sb.WriteString("  /mudae help — full command list\n")
 	sb.WriteString("\n  You need 72 hours of accumulated AO playtime to play. MUDAE does not affect normal AO gameplay.")

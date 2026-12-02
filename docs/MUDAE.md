@@ -127,8 +127,8 @@ The full, paginated command reference is available in-game:
 
 Highlights:
 
-- Collection: `/mudae collection`, `inventory`, `count`, `search`, `favorites`,
-  `wishlist`, `lock`, `unlock`
+- Collection: `/mudae collection`, `rarest`, `inventory`, `count`, `search`,
+  `favorites`, `wishlist`, `lock`, `unlock`
 - Showcase: `/mudae showcase`, `showcase build/add/remove/clear/move/preview/save`,
   `showcase auto/manual/slots`, `/mudae buy showcase`
 - Sales: `/mudae sell <id> <price>`, `/mudae market`, `/mudae buy <listing_id>`,

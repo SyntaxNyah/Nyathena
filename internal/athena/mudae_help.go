@@ -57,6 +57,7 @@ func renderMudaeHelp(client *Client, page int) string {
 	case 2:
 		sb.WriteString("\nCollection commands:\n")
 		sb.WriteString("  /mudae collection [account] [page] — view a collection\n")
+		sb.WriteString("  /mudae rarest [account] — view a player's 10 rarest collectibles\n")
 		sb.WriteString("  /mudae inventory [page] — view your collectibles\n")
 		sb.WriteString("  /mudae count [account] — collectible count and points\n")
 		sb.WriteString("  /mudae search <name> — search characters and collectibles\n")

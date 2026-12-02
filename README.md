@@ -126,8 +126,9 @@ sync completes.
 - **Ownership lookup:** `/mudae who <character> [rarity]` lists who owns each
   variation, for example `/mudae who Rena gold`; `/mudae who <rarity> [page]`
   lists every owner of that rarity, for example `/mudae who gold`.
-- **Collections and showcases:** `/mudae collection`, favourites, wishlists,
-  locks, custom/automatic showcases and permanent slot upgrades.
+- **Collections and showcases:** `/mudae collection`, `/mudae rarest [account]`,
+  favourites, wishlists, locks, custom/automatic showcases and permanent slot
+  upgrades.
 - **Trading and sales:** `/mudae trade`, `/mudae sell <id> <price>`,
   `/mudae market`, `/mudae buy`, and a public OOC auction house
   (`/mudae ah`) with Pebbles auctions and character-for-character exchanges.
