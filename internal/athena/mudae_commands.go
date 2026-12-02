@@ -69,6 +69,44 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeClaim(client, "daily")
 	case "weekly":
 		cmdMudaeClaim(client, "weekly")
+	case "collection":
+		cmdMudaeCollection(client, rest)
+	case "inventory":
+		cmdMudaeInventory(client, rest)
+	case "count":
+		cmdMudaeCount(client, rest)
+	case "search":
+		cmdMudaeSearch(client, rest)
+	case "favorites", "favourites":
+		cmdMudaeFavorites(client, rest)
+	case "favorite", "favourite":
+		cmdMudaeFavorite(client, rest)
+	case "unfavorite", "unfavourite":
+		cmdMudaeUnfavorite(client, rest)
+	case "wishlist":
+		cmdMudaeWishlist(client)
+	case "wish":
+		cmdMudaeWish(client, rest)
+	case "unwish":
+		cmdMudaeUnwish(client, rest)
+	case "lock":
+		cmdMudaeLock(client, rest, true)
+	case "unlock":
+		cmdMudaeLock(client, rest, false)
+	case "showcase":
+		cmdMudaeShowcase(client, rest)
+	case "give", "transfer":
+		cmdMudaeGive(client, rest)
+	case "gift":
+		cmdMudaeGift(client, rest)
+	case "shop":
+		cmdMudaeShop(client, rest)
+	case "buy":
+		cmdMudaeBuy(client, rest)
+	case "titles":
+		cmdMudaeTitles(client)
+	case "title":
+		cmdMudaeTitle(client, rest)
 	case "help":
 		cmdMudaeHelpCommand(client, rest)
 	case "sync":

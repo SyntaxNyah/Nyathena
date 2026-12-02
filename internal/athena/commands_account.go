@@ -776,18 +776,34 @@ func cmdPlaytimeSet(client *Client, args []string) {
 // readable via /account, /playtime, /chips, /wardrobe.
 func cmdProfile(client *Client, args []string, _ string) {
 	target := client
+	offlineAccount := ""
 	if len(args) > 0 {
-		uid, err := strconv.Atoi(args[0])
-		if err != nil {
-			client.SendServerMessage("Invalid UID.")
-			return
+		if uid, err := strconv.Atoi(args[0]); err == nil {
+			t, err := getClientByUid(uid)
+			if err != nil {
+				client.SendServerMessage("Client does not exist.")
+				return
+			}
+			target = t
+		} else {
+			account := strings.TrimSpace(args[0])
+			if !db.UserExists(account) {
+				client.SendServerMessage("Invalid UID or account name.")
+				return
+			}
+			offlineAccount = account
+			if t := mudaeFindOnlineByAccount(account); t != nil {
+				target = t
+			} else if ipid, err := db.GetIPIDByUsername(account); err == nil && ipid != "" {
+				if list := getClientsByIpid(ipid); len(list) > 0 {
+					target = list[0]
+				}
+			}
+			if target == client && !(client.Authenticated() && strings.EqualFold(client.ModName(), account)) {
+				mudaePrintOfflineProfile(client, account)
+				return
+			}
 		}
-		t, err := getClientByUid(uid)
-		if err != nil {
-			client.SendServerMessage("Client does not exist.")
-			return
-		}
-		target = t
 	}
 
 	// Resolve the display name: showname -> character -> "(no character)".
@@ -808,7 +824,9 @@ func cmdProfile(client *Client, args []string, _ string) {
 	// "yes, this connection is me"; a stale IPID link is not.
 	isSelfProfile := target == client
 	username := "(guest)"
-	if isSelfProfile || target.Authenticated() {
+	if offlineAccount != "" {
+		username = offlineAccount
+	} else if isSelfProfile || target.Authenticated() {
 		if u, err := db.GetUsernameByIPID(target.Ipid()); err == nil && u != "" {
 			username = u
 		}
@@ -905,6 +923,17 @@ func cmdProfile(client *Client, args []string, _ string) {
 	if activePunishments > 0 {
 		sb.WriteString(fmt.Sprintf("  Punishments: %d active\n", activePunishments))
 	}
+	if config != nil && config.MudaeOn() {
+		showPebbles := isSelfProfile
+		if !showPebbles && (target.Authenticated() || offlineAccount != "") {
+			if acct, err := db.MudaeGetAccount(username); err == nil && acct.ShowPebbles {
+				showPebbles = true
+			}
+		}
+		for _, line := range mudaeProfileLines(username, showPebbles) {
+			sb.WriteString(line + "\n")
+		}
+	}
 	client.SendServerMessage(sb.String())
 }
 
@@ -924,7 +953,7 @@ func cmdSetEmergencyPassword(client *Client, args []string, _ string) {
 	}
 
 	// check if you already have an emergency password
-	check, err := db.CheckEmergencyPassword(client.ModName());
+	check, err := db.CheckEmergencyPassword(client.ModName())
 	if err != nil {
 		logger.LogErrorf("Check emergency password failed for %v (IPID%v): %v", client.ModName(), client.Ipid(), err)
 		client.SendServerMessage("Setting emergency password failed. Please try again.")
@@ -951,13 +980,13 @@ func cmdSetEmergencyPassword(client *Client, args []string, _ string) {
 	// There's no captcha functionality for setting an emergency password,
 	// but you do have to already be logged in.
 	//if !config.RegisterCaptcha {
-		if err := db.UpdateEmergencyPassword(client.ModName(), []byte(emergencyPassword)); err != nil {
-			logger.LogErrorf("Setting Emergency Password failed for %v (IPID %v): %v", client.ModName(), client.Ipid(), err)
-			client.SendServerMessage("Setting emergency password failed. Please try again.")
-			return
-		}
-		client.SendServerMessage("Emergency password set.")
+	if err := db.UpdateEmergencyPassword(client.ModName(), []byte(emergencyPassword)); err != nil {
+		logger.LogErrorf("Setting Emergency Password failed for %v (IPID %v): %v", client.ModName(), client.Ipid(), err)
+		client.SendServerMessage("Setting emergency password failed. Please try again.")
 		return
+	}
+	client.SendServerMessage("Emergency password set.")
+	return
 	//}
 
 }
@@ -1024,6 +1053,7 @@ func cmdResetUsername(client *Client, args []string, _ string) {
 		oldName, newName, remaining))
 	addToBuffer(client, "CMD", fmt.Sprintf("Renamed account %v -> %v.", oldName, newName), false)
 }
+
 // Handles /resetpassword <emergencypassword> <newpassword> <confirmnewpassword>
 //
 // If a user's usual password is intercepted, he or she can recover the account by using the
@@ -1042,9 +1072,9 @@ func cmdUserResetPassword(client *Client, args []string, _ string) {
 		client.SendServerMessage("Could not determine your account name.")
 		return
 	}
-	
+
 	// check if you have an emergency password
-	check, err := db.CheckEmergencyPassword(client.ModName());
+	check, err := db.CheckEmergencyPassword(client.ModName())
 	if err != nil {
 		logger.LogErrorf("Check emergency password failed for %v (IPID%v): %v", client.ModName(), client.Ipid(), err)
 		client.SendServerMessage("Failed to check if you already have an emergency password. Please try again.")
@@ -1095,7 +1125,7 @@ func cmdUserResetEmergencyPassword(client *Client, args []string, _ string) {
 	emergencyPassword, newEmergencyPassword, confirmNewEmergencyPassword := args[0], args[1], args[2]
 
 	// check if you have an emergency password
-	check, err := db.CheckEmergencyPassword(client.ModName());
+	check, err := db.CheckEmergencyPassword(client.ModName())
 	if err != nil {
 		logger.LogErrorf("Check emergency password failed for %v (IPID%v): %v", client.ModName(), client.Ipid(), err)
 		client.SendServerMessage("Failed to check if you already have an emergency password. Please try again.")
@@ -1120,17 +1150,17 @@ func cmdUserResetEmergencyPassword(client *Client, args []string, _ string) {
 		client.SendServerMessage("Passwords do not match.")
 		return
 	}
-	
+
 	// change the old emergency password to the new one
 	// There's no captcha functionality for setting an emergency password,
 	// but you do have to already be logged in.
 	//if !config.RegisterCaptcha {
-		if err := db.UpdateEmergencyPassword(username, []byte(newEmergencyPassword)); err != nil {
-			logger.LogErrorf("Setting Emergency Password failed for %v (IPID %v): %v", username, client.Ipid(), err)
-			client.SendServerMessage("Setting emergency password failed. Please try again.")
-			return
-		}
-		client.SendServerMessage("Emergency password reset.")
+	if err := db.UpdateEmergencyPassword(username, []byte(newEmergencyPassword)); err != nil {
+		logger.LogErrorf("Setting Emergency Password failed for %v (IPID %v): %v", username, client.Ipid(), err)
+		client.SendServerMessage("Setting emergency password failed. Please try again.")
 		return
+	}
+	client.SendServerMessage("Emergency password reset.")
+	return
 	//}
 }

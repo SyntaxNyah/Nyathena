@@ -773,8 +773,57 @@ func MudaeLogAdmin(actor, action, target, details string, at int64) error {
 	return err
 }
 
-// MudaeClaimReward atomically reserves a daily/weekly claim and credits the
-// reward to the shared Pebble ledger. Either both happen or neither does.
+// MudaeTransferPebbles atomically moves Pebbles between two IPIDs. Both rows
+// are created on demand. The sender balance cannot go negative and the
+// recipient balance is capped.
+func MudaeTransferPebbles(fromIPID, toIPID string, amount int64) (int64, error) {
+	if db == nil {
+		return 0, fmt.Errorf("database unavailable")
+	}
+	if amount <= 0 {
+		return 0, fmt.Errorf("amount must be positive")
+	}
+	if fromIPID == "" || toIPID == "" || fromIPID == toIPID {
+		return 0, fmt.Errorf("invalid transfer")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, fromIPID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, toIPID); err != nil {
+		return 0, err
+	}
+	var senderBalance int64
+	if err := tx.QueryRow(`SELECT BALANCE FROM PEBBLES WHERE IPID = ?`, fromIPID).Scan(&senderBalance); err != nil {
+		return 0, err
+	}
+	if senderBalance < amount {
+		return senderBalance, ErrMudaeInsufficientPebbles
+	}
+	var recipientBalance int64
+	if err := tx.QueryRow(`SELECT BALANCE FROM PEBBLES WHERE IPID = ?`, toIPID).Scan(&recipientBalance); err != nil {
+		return 0, err
+	}
+	if recipientBalance+amount > MaxPebbleBalance {
+		return 0, fmt.Errorf("recipient balance cap reached")
+	}
+	if _, err := tx.Exec(`UPDATE PEBBLES SET BALANCE = BALANCE - ? WHERE IPID = ?`, amount, fromIPID); err != nil {
+		return 0, err
+	}
+	newRecipient := recipientBalance + amount
+	if _, err := tx.Exec(`UPDATE PEBBLES SET BALANCE = ? WHERE IPID = ?`, newRecipient, toIPID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return senderBalance - amount, nil
+}
+
 func MudaeClaimReward(username, kind string, cooldownSeconds, now int64, pebbleIPID string, amount int64) (bool, int64, int64, error) {
 	if db == nil {
 		return false, 0, 0, fmt.Errorf("database unavailable")
