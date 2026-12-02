@@ -195,8 +195,12 @@ func MudaeAdminSetStatus(characterID int, status string, now int64) error {
 	if status != MudaeStatusActive && status != MudaeStatusUnobtainable {
 		return fmt.Errorf("invalid status")
 	}
-	_, err := db.Exec(`UPDATE MUDAE_CHARACTERS SET STATUS = ?, LAST_SYNCED_AT = ?
-		WHERE ID = ?`, status, now, characterID)
+	manual := 0
+	if status == MudaeStatusUnobtainable {
+		manual = 1
+	}
+	_, err := db.Exec(`UPDATE MUDAE_CHARACTERS SET STATUS = ?, LAST_SYNCED_AT = ?, MANUAL_ARCHIVE = ?
+		WHERE ID = ?`, status, now, manual, characterID)
 	return err
 }
 

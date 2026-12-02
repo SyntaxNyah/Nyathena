@@ -142,7 +142,8 @@ func initMudaeSchema() error {
 			LAST_SYNCED_AT    INTEGER NOT NULL DEFAULT 0,
 			UNOBTAINABLE_AT   INTEGER NOT NULL DEFAULT 0,
 			REACTIVATED_AT    INTEGER NOT NULL DEFAULT 0,
-			FRANCHISE         TEXT    NOT NULL DEFAULT ''
+			FRANCHISE         TEXT    NOT NULL DEFAULT '',
+			MANUAL_ARCHIVE    INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_mudae_characters_status ON MUDAE_CHARACTERS(STATUS)`,
 		`CREATE INDEX IF NOT EXISTS idx_mudae_characters_source ON MUDAE_CHARACTERS(SOURCE_INDEX)`,
@@ -391,7 +392,40 @@ func initMudaeSchema() error {
 			return fmt.Errorf("mudae schema: %w", err)
 		}
 	}
+	if err := mudaeEnsureColumn("MUDAE_CHARACTERS", "MANUAL_ARCHIVE", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return fmt.Errorf("mudae schema migration: %w", err)
+	}
 	return nil
+}
+
+// mudaeEnsureColumn adds a column to an existing table. It is used only for
+// columns introduced after the initial schema; fresh databases already have
+// them from CREATE TABLE.
+func mudaeEnsureColumn(table, column, definition string) error {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid int
+		var name, kind string
+		var notNull, pk int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if strings.EqualFold(name, column) {
+			found = true
+		}
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	_, err = db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
+	return err
 }
 
 // MudaeSyncCharacters reconciles the MUDAE character table with the names read
@@ -429,6 +463,18 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 	existing, err := mudaeLoadAllCharacters()
 	if err != nil {
 		return res, err
+	}
+	manualArchive := make(map[int]bool, len(existing))
+	if rows, err := db.Query(`SELECT ID, MANUAL_ARCHIVE FROM MUDAE_CHARACTERS`); err == nil {
+		for rows.Next() {
+			var id, manual int
+			if err := rows.Scan(&id, &manual); err != nil {
+				rows.Close()
+				return res, err
+			}
+			manualArchive[id] = manual != 0
+		}
+		rows.Close()
 	}
 	byLower := make(map[string]MudaeCharacter, len(existing))
 	maxID := 0
@@ -478,9 +524,9 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 	defer insert.Close()
 	update, err := tx.Prepare(`UPDATE MUDAE_CHARACTERS
 		SET NAME = ?, SPRITE = ?, SOURCE_INDEX = ?, LAST_SYNCED_AT = ?,
-		    STATUS = 'active',
-		    REACTIVATED_AT = CASE WHEN STATUS = 'unobtainable' THEN ? ELSE REACTIVATED_AT END,
-		    UNOBTAINABLE_AT = CASE WHEN STATUS = 'unobtainable' THEN 0 ELSE UNOBTAINABLE_AT END
+		    STATUS = CASE WHEN MANUAL_ARCHIVE = 1 THEN STATUS ELSE 'active' END,
+		    REACTIVATED_AT = CASE WHEN MANUAL_ARCHIVE = 0 AND STATUS = 'unobtainable' THEN ? ELSE REACTIVATED_AT END,
+		    UNOBTAINABLE_AT = CASE WHEN MANUAL_ARCHIVE = 0 AND STATUS = 'unobtainable' THEN 0 ELSE UNOBTAINABLE_AT END
 		WHERE ID = ?`)
 	if err != nil {
 		return res, err
@@ -490,7 +536,7 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 	for idx, name := range ordered {
 		lower := strings.ToLower(name)
 		if c, ok := byLower[lower]; ok {
-			wasUnobtainable := c.Status == MudaeStatusUnobtainable
+			wasUnobtainable := c.Status == MudaeStatusUnobtainable && !manualArchive[c.ID]
 			if _, err := update.Exec(name, name, idx, now, now, c.ID); err != nil {
 				return res, err
 			}
@@ -525,7 +571,7 @@ func MudaeSyncCharacters(names []string, archiveMissing bool, now int64) (MudaeS
 
 	if archiveMissing {
 		missingUpdate, err := tx.Prepare(`UPDATE MUDAE_CHARACTERS
-			SET STATUS = 'unobtainable', UNOBTAINABLE_AT = ?, LAST_SYNCED_AT = ?
+			SET STATUS = 'unobtainable', UNOBTAINABLE_AT = ?, LAST_SYNCED_AT = ?, MANUAL_ARCHIVE = 0
 			WHERE ID = ? AND STATUS = 'active'`)
 		if err != nil {
 			return res, err

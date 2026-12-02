@@ -223,6 +223,38 @@ func TestMudaeAHTradeSwapsBothCollectibles(t *testing.T) {
 		t.Fatalf("AH trade left locks behind: %+v %+v", aliceCollectible, bobCollectible)
 	}
 }
+func TestMudaeManualArchiveSurvivesSync(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"Alpha"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	c, ok, _ := MudaeCharacterByName("Alpha")
+	if !ok {
+		t.Fatal("Alpha not found")
+	}
+	if err := MudaeAdminSetStatus(c.ID, MudaeStatusUnobtainable, now+1); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	if _, err := MudaeSyncCharacters([]string{"Alpha"}, true, now+2); err != nil {
+		t.Fatalf("sync after archive: %v", err)
+	}
+	c, _, _ = MudaeCharacterByName("Alpha")
+	if c.Status != MudaeStatusUnobtainable {
+		t.Fatalf("manual archive was undone by sync: %q", c.Status)
+	}
+	if err := MudaeAdminSetStatus(c.ID, MudaeStatusActive, now+3); err != nil {
+		t.Fatalf("reactivate: %v", err)
+	}
+	if _, err := MudaeSyncCharacters([]string{"Alpha"}, true, now+4); err != nil {
+		t.Fatalf("sync after reactivate: %v", err)
+	}
+	c, _, _ = MudaeCharacterByName("Alpha")
+	if c.Status != MudaeStatusActive {
+		t.Fatalf("expected active after admin reactivate, got %q", c.Status)
+	}
+}
+
 func TestMudaeAdminGrantHonoursSupplyAndExceptionFlag(t *testing.T) {
 	defer setupMudaeTestDB(t)()
 	now := int64(1_700_000_000)
