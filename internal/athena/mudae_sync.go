@@ -124,6 +124,11 @@ func mudaeSyncWithSource(source []string, archiveMissing, force bool) mudaeSyncS
 	status.Reactivated = res.Reactivated
 	status.Archived = res.Archived
 	status.SourceCount = res.SourceCount
+	if status.OK {
+		if err := mudaeLoadFranchises(); err != nil {
+			logger.LogWarningf("MUDAE: franchise metadata not loaded: %v", err)
+		}
+	}
 	status.Message = fmt.Sprintf("active=%d added=%d reactivated=%d archived=%d skipped=%t",
 		len(active), res.Added, res.Reactivated, res.Archived, res.Skipped)
 	mudaeReady.Store(status.OK)

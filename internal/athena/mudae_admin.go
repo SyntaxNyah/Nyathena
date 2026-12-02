@@ -64,6 +64,8 @@ func cmdMudaeAdmin(client *Client, args []string) {
 		mudaeAdminHistory(client, rest)
 	case "event":
 		cmdMudaeAdminEvent(client, actor, rest, now)
+	case "franchises":
+		cmdMudaeAdminFranchises(client, rest)
 	case "sync":
 		cmdMudaeAdminSync(client, rest)
 	case "help":

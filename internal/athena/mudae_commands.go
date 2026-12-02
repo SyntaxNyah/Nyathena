@@ -167,6 +167,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeActive(client, rest)
 	case "archived":
 		cmdMudaeArchived(client, rest)
+	case "franchises", "franchise":
+		cmdMudaeFranchises(client, rest)
 	case "titles":
 		cmdMudaeTitles(client)
 	case "title":
