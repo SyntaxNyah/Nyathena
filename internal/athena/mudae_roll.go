@@ -62,7 +62,16 @@ func cmdMudaeRoll(client *Client) {
 		client.SendServerMessage("[MUDAE] There are no obtainable characters right now.")
 		return
 	}
-	rarityID := mudaePickRarityWithWeights(mudaeEventWeightsSnapshot(), rand.Float64())
+	pityRarity := mudaePityForcedRarity(elig.Username)
+	if pityRarity >= 0 {
+		if c, ok := mudaePickCharacterForRarity(pityRarity); ok {
+			character = c
+		}
+	}
+	rarityID := pityRarity
+	if rarityID < 0 {
+		rarityID = mudaePickRarityWithWeights(mudaeEventWeightsSnapshot(), rand.Float64())
+	}
 	rarity := mudaeRarity(rarityID)
 	cfg := mudaeCfg()
 	firstEdition := cfg == nil || cfg.FirstEditionEnabled
@@ -95,6 +104,7 @@ func cmdMudaeRoll(client *Client) {
 		return
 	}
 	mudaeAnnounceRoll(client, res)
+	mudaePityApply(elig.Username, res.RarityID, !res.SoldOut)
 	if !res.SoldOut {
 		mudaeEvaluateAchievementsAccount(elig.Username, res.RarityID, res.MaxSupply, "roll")
 	}

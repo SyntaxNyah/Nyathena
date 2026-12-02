@@ -147,6 +147,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeLeaderboard(client, rest)
 	case "achievements", "achievement":
 		cmdMudaeAchievements(client, rest)
+	case "pity":
+		cmdMudaePity(client)
 	case "info":
 		cmdMudaeInfo(client, rest)
 	case "waifu":
