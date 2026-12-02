@@ -38,6 +38,7 @@ type Config struct {
 	MSConfig      `toml:"MasterServer"`
 	DiscordConfig `toml:"Discord"`
 	VoiceConfig   `toml:"Voice"`
+	MudaeConfig   `toml:"Mudae"`
 }
 
 type ServerConfig struct {
@@ -319,6 +320,97 @@ type DiscordConfig struct {
 	ModRoleID string `toml:"mod_role_id"`
 }
 
+// MudaeConfig controls the MUDAE character-collection system. Every gameplay
+// number is configurable; the defaults reproduce the documented MUDAE rules.
+//
+// MUDAE is deliberately disabled out of the box. When enabled, its startup
+// synchronisation runs in the background so a large characters.txt can never
+// delay the server accepting connections. Rolling stays disabled until the
+// first synchronisation completes successfully.
+type MudaeConfig struct {
+	Enabled bool `toml:"enabled"`
+
+	// MinPlaytimeHours is the accumulated AO playtime required before an
+	// account may roll, trade, buy or use the auction house. Help remains
+	// accessible to everyone.
+	MinPlaytimeHours int `toml:"min_playtime_hours"`
+
+	// RollCooldownHours is the per-account roll cooldown. The reservation is
+	// atomic, so duplicate requests cannot produce two rolls.
+	RollCooldownHours int `toml:"roll_cooldown_hours"`
+
+	// AnnounceArea sends every completed roll to the roller's area as OOC.
+	AnnounceArea bool `toml:"announce_area"`
+
+	// GlobalAnnounceBelowPercent sends an additional global OOC announcement
+	// when the selected rarity's probability is below this percentage. The
+	// default (1.0) makes Ultra Rare and above global with the default weights.
+	GlobalAnnounceBelowPercent float64 `toml:"global_announce_below_percent"`
+
+	// GlobalAnnounceRepeat is how many times that global announcement is sent.
+	GlobalAnnounceRepeat int `toml:"global_announce_repeat"`
+
+	// GlobalAnnounceBasis selects "probability" (default) or "weight" when
+	// deciding whether a roll qualifies for the global announcement.
+	GlobalAnnounceBasis string `toml:"global_announce_basis"`
+
+	// RarityWeights, LifetimeSupply, Compensation and RarityPoints are
+	// index-aligned with the 18 built-in rarity tiers (Common..Omniversal).
+	// Supply value 0 means unlimited.
+	RarityWeights  []float64 `toml:"rarity_weights"`
+	LifetimeSupply []int64   `toml:"lifetime_supply"`
+	Compensation   []int64   `toml:"compensation"`
+	RarityPoints   []int64   `toml:"rarity_points"`
+
+	// SyncMassArchiveRatio aborts a synchronisation that would archive more
+	// than this fraction of the known active pool. 0.5 = refuse when the
+	// source shrank by more than half. Set to 0 to disable the guard.
+	SyncMassArchiveRatio float64 `toml:"sync_mass_archive_ratio"`
+
+	// Rate limits for read-only MUDAE commands, in seconds. Roll has its own
+	// persistent cooldown above.
+	InfoRateLimitSeconds      int  `toml:"info_rate_limit_seconds"`
+	MarketRateLimitSeconds    int  `toml:"market_rate_limit_seconds"`
+	CollectionPageSize        int  `toml:"collection_page_size"`
+	LeaderboardPageSize       int  `toml:"leaderboard_page_size"`
+	MaxListingsPerAccount     int  `toml:"max_listings_per_account"`
+	MaxWishlist               int  `toml:"max_wishlist"`
+	MaxCharacterNameLength    int  `toml:"max_character_name_length"`
+	MaxSourceCharacterCount   int  `toml:"max_source_character_count"`
+	RollLogRetentionDays      int  `toml:"roll_log_retention_days"`
+	SyncLogRetentionDays      int  `toml:"sync_log_retention_days"`
+	FirstEditionEnabled       bool `toml:"first_edition_enabled"`
+	AchievementRewardsEnabled bool `toml:"achievement_rewards_enabled"`
+
+	// Showcase capacity is permanent per account. Capacities and costs are
+	// index-aligned: cost[0] buys capacities[1], etc.
+	ShowcaseBaseSlots    int     `toml:"showcase_base_slots"`
+	ShowcaseCapacities   []int   `toml:"showcase_capacities"`
+	ShowcaseUpgradeCosts []int64 `toml:"showcase_upgrade_costs"`
+
+	// Pebble rewards. These use the existing Nyathena Pebble ledger.
+	DailyReward         int64 `toml:"daily_reward"`
+	WeeklyReward        int64 `toml:"weekly_reward"`
+	DailyCooldownHours  int   `toml:"daily_cooldown_hours"`
+	WeeklyCooldownHours int   `toml:"weekly_cooldown_hours"`
+
+	// Pity is optional and never bypasses supply or availability.
+	PityEnabled   bool `toml:"pity_enabled"`
+	PityEpic      int  `toml:"pity_epic"`
+	PityLegendary int  `toml:"pity_legendary"`
+	PityMythical  int  `toml:"pity_mythical"`
+
+	// Trading and auctions.
+	AuctionDurationHours int   `toml:"auction_duration_hours"`
+	AuctionMinIncrement  int64 `toml:"auction_min_increment"`
+	TradeExpiryHours     int   `toml:"trade_expiry_hours"`
+
+	// AuctionSweepSeconds enables a lightweight periodic expiry sweep.
+	// 0 keeps expiry fully lazy: due auctions are settled when an auction
+	// command is next used, so MUDAE adds no idle CPU or DB load.
+	AuctionSweepSeconds int `toml:"auction_sweep_seconds"`
+}
+
 // VoiceConfig controls the optional server-relayed voice-chat feature.
 // Every audio frame travels client → Athena → other clients in the same
 // area; no peer-to-peer path exists, so peers never learn each other's
@@ -334,6 +426,75 @@ type VoiceConfig struct {
 	FrameRateLimit          int  `toml:"frame_rate_limit"`
 	FrameRateLimitWindow    int  `toml:"frame_rate_limit_window"`
 	NewIPIDVoiceCooldown    int  `toml:"new_ipid_voice_cooldown"`
+}
+
+// Mudae default values. These are intentionally data-only so the settings
+// package has no dependency on the athena package.
+var (
+	DefaultMudaeRarityWeights = []float64{
+		40, 25, 15, 8, 5, 3, 1.5, 1, 0.7, 0.4, 0.25, 0.1,
+		0.05, 0.025, 0.015, 0.007, 0.002, 0.001,
+	}
+	DefaultMudaeLifetimeSupply = []int64{
+		0, 0, 15, 12, 10, 8, 6, 5, 4, 3, 3, 3, 2, 2, 2, 2, 2, 1,
+	}
+	DefaultMudaeCompensation = []int64{
+		0, 0, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000,
+		3000, 4000, 5000, 7500, 10000, 15000,
+	}
+	DefaultMudaeRarityPoints = []int64{
+		1, 2, 5, 10, 20, 30, 50, 75, 100, 250, 500, 1000,
+		2500, 5000, 10000, 25000, 50000, 100000,
+	}
+	DefaultMudaeShowcaseCapacities   = []int{3, 4, 5, 6, 7, 8, 9, 10, 12, 15}
+	DefaultMudaeShowcaseUpgradeCosts = []int64{
+		500, 1000, 1750, 2750, 4000, 5500, 7500, 12000, 20000,
+	}
+)
+
+// DefaultMudaeConfig returns the documented MUDAE defaults.
+func DefaultMudaeConfig() MudaeConfig {
+	return MudaeConfig{
+		Enabled:                    false,
+		MinPlaytimeHours:           72,
+		RollCooldownHours:          12,
+		AnnounceArea:               true,
+		GlobalAnnounceBelowPercent: 1.0,
+		GlobalAnnounceRepeat:       2,
+		GlobalAnnounceBasis:        "probability",
+		RarityWeights:              append([]float64(nil), DefaultMudaeRarityWeights...),
+		LifetimeSupply:             append([]int64(nil), DefaultMudaeLifetimeSupply...),
+		Compensation:               append([]int64(nil), DefaultMudaeCompensation...),
+		RarityPoints:               append([]int64(nil), DefaultMudaeRarityPoints...),
+		SyncMassArchiveRatio:       0.5,
+		InfoRateLimitSeconds:       1,
+		MarketRateLimitSeconds:     3,
+		CollectionPageSize:         10,
+		LeaderboardPageSize:        10,
+		MaxListingsPerAccount:      20,
+		MaxWishlist:                50,
+		MaxCharacterNameLength:     64,
+		MaxSourceCharacterCount:    200000,
+		RollLogRetentionDays:       365,
+		SyncLogRetentionDays:       180,
+		FirstEditionEnabled:        true,
+		AchievementRewardsEnabled:  true,
+		ShowcaseBaseSlots:          3,
+		ShowcaseCapacities:         append([]int(nil), DefaultMudaeShowcaseCapacities...),
+		ShowcaseUpgradeCosts:       append([]int64(nil), DefaultMudaeShowcaseUpgradeCosts...),
+		DailyReward:                50,
+		WeeklyReward:               300,
+		DailyCooldownHours:         20,
+		WeeklyCooldownHours:        168,
+		PityEnabled:                false,
+		PityEpic:                   500,
+		PityLegendary:              2500,
+		PityMythical:               10000,
+		AuctionDurationHours:       24,
+		AuctionMinIncrement:        10,
+		TradeExpiryHours:           24,
+		AuctionSweepSeconds:        0,
+	}
 }
 
 // Returns a default configuration.
@@ -352,9 +513,9 @@ func DefaultConfig() *Config {
 			Desc:                                 "",
 			MaxPlayers:                           100,
 			MaxMsg:                               256,
-			BotTextColor:                        "yellow",
-			BotIniCharacter:                     "hans christian andersen (fgo)",
-			BotEmote:                            "adult/normal",
+			BotTextColor:                         "yellow",
+			BotIniCharacter:                      "hans christian andersen (fgo)",
+			BotEmote:                             "adult/normal",
 			BanLen:                               "3d",
 			EnableWS:                             false,
 			WSPort:                               27017,
@@ -522,6 +683,7 @@ func DefaultConfig() *Config {
 			FrameRateLimitWindow:    1,
 			NewIPIDVoiceCooldown:    30,
 		},
+		DefaultMudaeConfig(),
 	}
 }
 
@@ -536,6 +698,12 @@ func (conf *Config) CasinoOn() bool {
 // receiver.
 func (conf *Config) PebbleOn() bool {
 	return conf != nil && conf.PebbleMode
+}
+
+// MudaeOn reports whether the MUDAE character-collection system is enabled.
+// Safe to call on a nil receiver.
+func (conf *Config) MudaeOn() bool {
+	return conf != nil && conf.MudaeConfig.Enabled
 }
 
 // Load reads the server's main configuration file. The file is repaired first
