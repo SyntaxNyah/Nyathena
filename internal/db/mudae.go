@@ -725,6 +725,23 @@ func MudaeResetCooldown(username string) error {
 	return err
 }
 
+// MudaeLogSync appends one synchronisation result to MUDAE_SYNC_LOG.
+func MudaeLogSync(startedAt int64, sourceCount, added, reactivated, archived int, status, details string) error {
+	_, err := db.Exec(`INSERT INTO MUDAE_SYNC_LOG
+		(STARTED_AT, SOURCE_COUNT, ADDED, REACTIVATED, ARCHIVED, STATUS, DETAILS)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		startedAt, sourceCount, added, reactivated, archived, status, details)
+	return err
+}
+
+// MudaeLogAdmin appends one administrative action to MUDAE_ADMIN_LOG.
+func MudaeLogAdmin(actor, action, target, details string, at int64) error {
+	_, err := db.Exec(`INSERT INTO MUDAE_ADMIN_LOG
+		(ACTOR, ACTION, TARGET, DETAILS, CREATED_AT)
+		VALUES(?, ?, ?, ?, ?)`, actor, action, target, details, at)
+	return err
+}
+
 // MudaeRoll performs one fully atomic roll. It reserves the cooldown, checks
 // character availability, consumes a lifetime-supply slot (or awards Pebble
 // compensation when sold out), creates the collectible, and records the
