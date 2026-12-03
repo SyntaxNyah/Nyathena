@@ -101,6 +101,18 @@ Set `paid_roll_cost = 0` to disable paid pulls. They are also available from
 the Pebble shop: `/shop mudae`, `/shop buy waifu_pull`, or
 `/mudae buy waifu_pull`.
 
+If a pull duplicates a character and rarity you already own, the OOC result
+includes `/mudae cashout <id>`. Cashing out permanently removes that extra copy
+and pays the rarity's configured compensation (Common **10**, Uncommon **50**
+by default; higher rarities use their configured values). For limited rarities,
+the copy is gone for good: lifetime issuance is not reduced, so it is not
+returned to the pool.
+
+**First Edition** is global per rarity: only the first successful roll of
+Common, the first of Uncommon, the first of Rare, and so on receives it. Admin
+grants never claim First Edition. Existing databases are normalised once so
+each rarity keeps only its earliest rolled First Edition.
+
 Every completed roll is
 announced once in the roller's area as OOC. If the selected rarity's normalised
 probability is below `global_announce_below_percent` (default 1%), it is also

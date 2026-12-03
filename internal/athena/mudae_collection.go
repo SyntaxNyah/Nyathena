@@ -17,6 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package athena
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -244,6 +245,52 @@ func cmdMudaeInventory(client *Client, args []string) {
 		return
 	}
 	cmdMudaeCollection(client, args)
+}
+
+// cmdMudaeCashout exchanges one duplicate copy for the rarity's configured
+// Pebble compensation. The duplicate is removed permanently; limited-pool
+// lifetime issuance is not restored.
+func cmdMudaeCashout(client *Client, args []string) {
+	if len(args) != 1 {
+		client.SendServerMessage("Usage: /mudae cashout <collectible_id>")
+		return
+	}
+	elig, ok := mudaeRequireEligible(client)
+	if !ok {
+		return
+	}
+	id, ok := mudaeParseCollectibleID(args[0])
+	if !ok {
+		client.SendServerMessage("Invalid collectible ID.")
+		return
+	}
+	collectible, found, err := db.MudaeCollectibleByID(id)
+	if err != nil || !found {
+		client.SendServerMessage("[MUDAE] Collectible not found.")
+		return
+	}
+	compensation := mudaeCompensationForRarity(collectible.RarityID)
+	res, err := db.MudaeCashoutDuplicate(id, elig.Username, client.Ipid(), compensation, time.Now().Unix())
+	if err != nil {
+		switch {
+		case errors.Is(err, db.ErrMudaeNotDuplicate):
+			client.SendServerMessage("[MUDAE] That collectible is not a duplicate, so it cannot be cashed out.")
+		case errors.Is(err, db.ErrMudaeNoCashoutValue):
+			client.SendServerMessage("[MUDAE] That rarity has no cash-out value configured.")
+		default:
+			client.SendServerMessage("[MUDAE] Could not cash out that collectible: " + err.Error())
+		}
+		return
+	}
+	msg := fmt.Sprintf("[MUDAE] Cashed out duplicate %s %s (#%d) for %d Pebbles. Balance: %d.",
+		strings.ToUpper(mudaeRarity(res.RarityID).Name), res.CharacterName, res.CollectibleID,
+		res.Compensation, res.PebbleBalance)
+	if mudaeSupplyForRarity(res.RarityID) > 0 {
+		msg += " The limited-pool copy was permanently removed."
+	} else {
+		msg += " The extra copy was removed."
+	}
+	client.SendServerMessage(msg)
 }
 
 // cmdMudaeSearch handles /mudae search <name>.

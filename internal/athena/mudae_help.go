@@ -71,6 +71,7 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("  /mudae wish <character> — add a wishlist character\n")
 		sb.WriteString("  /mudae unwish <character> — remove a wishlist character\n")
 		sb.WriteString("  /mudae lock <id> · /mudae unlock <id> — protect a collectible\n")
+		sb.WriteString("  /mudae cashout <id> — exchange a duplicate for its Pebble compensation\n")
 	case 3:
 		sb.WriteString("\nShowcase and profile:\n")
 		sb.WriteString("  /mudae showcase [account] — view a showcase\n")

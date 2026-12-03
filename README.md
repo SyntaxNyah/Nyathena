@@ -119,6 +119,11 @@ sync completes.
   of accumulated playtime required. `/mudae roll paid` buys an immediate extra
   pull for `paid_roll_cost` Pebbles (default 200) without changing the free-roll
   timer. Paid pulls are also sold through `/shop mudae` and `/mudae shop pulls`.
+  Duplicate character+rarity pulls prompt `/mudae cashout <id>` in OOC; cashing
+  out permanently removes the extra copy for the configured compensation
+  (Common 10, Uncommon 50 by default) without returning limited-pool supply.
+  First Edition is global per rarity: only the first successful roll of each
+  rarity can receive it, and admin grants never claim it.
   18 rarity tiers with normalised weights and permanent lifetime supplies for
   Rare and above.
 - **Announcements:** every roll is announced in the roller's area as OOC.

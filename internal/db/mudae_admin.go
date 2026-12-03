@@ -26,7 +26,7 @@ import (
 // grant is an explicit administrative exception and does not touch lifetime
 // issuance counters.
 func MudaeAdminGrant(username string, characterID, rarityID int, maxSupply, points int64,
-	firstEdition bool, issuanceType string, consume bool, now int64) (int64, error) {
+	issuanceType string, consume bool, now int64) (int64, error) {
 	if db == nil {
 		return 0, fmt.Errorf("database unavailable")
 	}
@@ -69,10 +69,9 @@ func MudaeAdminGrant(username string, characterID, rarityID int, maxSupply, poin
 	if issuanceType == "" {
 		issuanceType = "admin"
 	}
+	// First Edition is reserved for the first successful roll of each rarity;
+	// administrative grants never claim it.
 	first := 0
-	if firstEdition && consume && issued == 1 {
-		first = 1
-	}
 	var id int64
 	if err := tx.QueryRow(`INSERT INTO MUDAE_COLLECTIBLES
 		(CHAR_ID, RARITY_ID, OWNER, ORIGINAL_OWNER, ACQUIRED_AT, LOCKED, STATE, FIRST_EDITION, ISSUANCE_TYPE, POINTS, REMOVED)

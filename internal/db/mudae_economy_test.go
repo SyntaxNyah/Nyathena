@@ -17,6 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package db
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -266,18 +267,18 @@ func TestMudaeAdminGrantHonoursSupplyAndExceptionFlag(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("Rena lookup: ok=%v err=%v", ok, err)
 	}
-	id, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin", true, now)
+	id, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, "admin", true, now)
 	if err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	c, _, _ := MudaeCollectibleByID(id)
-	if !c.FirstEdition {
-		t.Fatal("first normal admin grant should be First Edition")
+	if c.FirstEdition {
+		t.Fatal("admin grants must not claim First Edition; it belongs to the first roll")
 	}
-	if _, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin", true, now); err == nil {
+	if _, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, "admin", true, now); err == nil {
 		t.Fatal("expected sold-out grant to fail")
 	}
-	exceptionID, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, true, "admin_exception", false, now)
+	exceptionID, err := MudaeAdminGrant("alice", char.ID, 17, 1, 100000, "admin_exception", false, now)
 	if err != nil {
 		t.Fatalf("exception grant: %v", err)
 	}
@@ -430,5 +431,93 @@ func TestMudaePaidRollKeepsFreeCooldownTicking(t *testing.T) {
 	}
 	if _, err := MudaeRoll("alice", "ip-alice", char.ID, 8, 1, 0, 0, cooldown, true, false, 3, now+10*3600+1); err == nil {
 		t.Fatal("free roll should still be on cooldown after a paid roll")
+	}
+}
+
+func TestMudaeDuplicateCashoutPermanentlyConsumesLimitedCopy(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"DupChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	char, ok, err := MudaeCharacterByName("DupChar")
+	if err != nil || !ok {
+		t.Fatalf("character: ok=%v err=%v", ok, err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+
+	first, err := MudaeRoll("alice", "ip-alice", char.ID, 2, 5, 2, 100, 0, true, false, 3, now)
+	if err != nil {
+		t.Fatalf("first roll: %v", err)
+	}
+	if first.Duplicate {
+		t.Fatal("first copy must not be flagged as a duplicate")
+	}
+	if _, err := MudaeCashoutDuplicate(first.CollectibleID, "alice", "ip-alice", 100, now+1); !errors.Is(err, ErrMudaeNotDuplicate) {
+		t.Fatalf("solo copy cashout error = %v, want ErrMudaeNotDuplicate", err)
+	}
+
+	second, err := MudaeRoll("alice", "ip-alice", char.ID, 2, 5, 2, 100, 0, true, false, 3, now+2)
+	if err != nil {
+		t.Fatalf("second roll: %v", err)
+	}
+	if !second.Duplicate {
+		t.Fatal("second copy of the same character+rarity must be a duplicate")
+	}
+	cashed, err := MudaeCashoutDuplicate(second.CollectibleID, "alice", "ip-alice", 100, now+3)
+	if err != nil {
+		t.Fatalf("cashout: %v", err)
+	}
+	if cashed.Compensation != 100 || cashed.PebbleBalance != 100 {
+		t.Fatalf("cashout result = %+v, want 100 Pebbles", cashed)
+	}
+	if total, err := MudaeCollectionCount("alice"); err != nil || total != 1 {
+		t.Fatalf("collection count = %d, err=%v; want 1", total, err)
+	}
+
+	third, err := MudaeRoll("alice", "ip-alice", char.ID, 2, 5, 2, 100, 0, true, false, 3, now+4)
+	if err != nil {
+		t.Fatalf("third roll: %v", err)
+	}
+	if !third.SoldOut {
+		t.Fatalf("third roll = %+v, want sold out: cashed-out limited copy must not return to the pool", third)
+	}
+	supply, err := MudaeSupplyFor(char.ID, 2, 2)
+	if err != nil {
+		t.Fatalf("supply: %v", err)
+	}
+	if supply.TotalIssued != 2 || supply.CurrentExisting != 1 {
+		t.Fatalf("supply after cashout = %+v, want total issued 2 and existing 1", supply)
+	}
+}
+
+func TestMudaeFirstEditionIsGlobalPerRarity(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"Alpha", "Beta"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	alpha, ok, _ := MudaeCharacterByName("Alpha")
+	if !ok {
+		t.Fatal("Alpha not found")
+	}
+	beta, ok, _ := MudaeCharacterByName("Beta")
+	if !ok {
+		t.Fatal("Beta not found")
+	}
+	first, err := MudaeRoll("alice", "ip-alice", alpha.ID, 0, 1, 0, 10, 0, true, false, 3, now)
+	if err != nil || !first.FirstEdition {
+		t.Fatalf("first Common roll: %+v err=%v; want First Edition", first, err)
+	}
+	second, err := MudaeRoll("bob", "ip-bob", beta.ID, 0, 1, 0, 10, 0, true, false, 3, now+1)
+	if err != nil {
+		t.Fatalf("second Common roll: %v", err)
+	}
+	if second.FirstEdition {
+		t.Fatal("only the first roll of a rarity may be First Edition")
+	}
+	uncommon, err := MudaeRoll("bob", "ip-bob", beta.ID, 1, 2, 0, 50, 0, true, false, 3, now+2)
+	if err != nil || !uncommon.FirstEdition {
+		t.Fatalf("first Uncommon roll: %+v err=%v; want First Edition", uncommon, err)
 	}
 }

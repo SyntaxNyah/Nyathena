@@ -129,11 +129,9 @@ func mudaeAdminGive(client *Client, actor string, args []string, now int64) {
 	if exception {
 		issuance = "admin_exception"
 	}
-	cfg := mudaeCfg()
-	firstEdition := cfg == nil || cfg.FirstEditionEnabled
 	id, err := db.MudaeAdminGrant(account, char.ID, rarity.ID,
 		mudaeSupplyForRarity(rarity.ID), mudaePointsForRarity(rarity.ID),
-		firstEdition, issuance, consumed, now)
+		issuance, consumed, now)
 	if err != nil {
 		client.SendServerMessage("[MUDAE] Grant failed: " + err.Error())
 		return

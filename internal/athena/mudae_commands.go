@@ -94,6 +94,8 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeRarest(client, rest)
 	case "inventory", "inv":
 		cmdMudaeInventory(client, rest)
+	case "cashout", "duplicate":
+		cmdMudaeCashout(client, rest)
 	case "count":
 		cmdMudaeCount(client, rest)
 	case "search":

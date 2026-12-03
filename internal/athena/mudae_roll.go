@@ -187,6 +187,13 @@ func cmdMudaeRoll(client *Client, args []string) {
 	if res.FirstEdition {
 		extra = " ✦ First Edition"
 	}
+	duplicateHint := ""
+	if res.Duplicate {
+		if compensation := mudaeCompensationForRarity(res.RarityID); compensation > 0 {
+			duplicateHint = fmt.Sprintf(" Duplicate! Use /mudae cashout %d for %d Pebbles, or keep it.",
+				res.CollectibleID, compensation)
+		}
+	}
 	if res.Remaining >= 0 {
 		msg := fmt.Sprintf(
 			"[MUDAE] You obtained %s %s (#%d)%s — %d/%d left.",
@@ -194,6 +201,7 @@ func cmdMudaeRoll(client *Client, args []string) {
 		if paid {
 			msg += fmt.Sprintf(" Paid %d Pebbles. Balance: %d.", paidCost, res.PebbleBalance)
 		}
+		msg += duplicateHint
 		client.SendServerMessage(msg)
 	} else {
 		msg := fmt.Sprintf(
@@ -202,6 +210,7 @@ func cmdMudaeRoll(client *Client, args []string) {
 		if paid {
 			msg += fmt.Sprintf(" Paid %d Pebbles. Balance: %d.", paidCost, res.PebbleBalance)
 		}
+		msg += duplicateHint
 		client.SendServerMessage(msg)
 	}
 }

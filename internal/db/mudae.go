@@ -101,6 +101,7 @@ type MudaeRollResult struct {
 	Compensation    int64
 	PebbleBalance   int64
 	FirstEdition    bool
+	Duplicate       bool
 	TotalIssued     int64
 	MaxSupply       int64
 	Remaining       int64
@@ -177,6 +178,13 @@ func initMudaeSchema() error {
 		`CREATE INDEX IF NOT EXISTS idx_mudae_collectibles_rarity ON MUDAE_COLLECTIBLES(OWNER, RARITY_ID, REMOVED)`,
 		`CREATE INDEX IF NOT EXISTS idx_mudae_collectibles_state ON MUDAE_COLLECTIBLES(STATE)`,
 		`CREATE INDEX IF NOT EXISTS idx_mudae_collectibles_first ON MUDAE_COLLECTIBLES(FIRST_EDITION)`,
+
+		`CREATE TABLE IF NOT EXISTS MUDAE_FIRST_EDITIONS(
+			RARITY_ID      INTEGER PRIMARY KEY,
+			COLLECTIBLE_ID INTEGER NOT NULL DEFAULT 0,
+			USERNAME       TEXT    NOT NULL DEFAULT '',
+			CREATED_AT     INTEGER NOT NULL DEFAULT 0
+		)`,
 
 		`CREATE TABLE IF NOT EXISTS MUDAE_ACCOUNTS(
 			USERNAME        TEXT    PRIMARY KEY,
@@ -388,7 +396,57 @@ func initMudaeSchema() error {
 	if err := mudaeEnsureColumn("MUDAE_CHARACTERS", "MANUAL_ARCHIVE", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return fmt.Errorf("mudae schema migration: %w", err)
 	}
+	if err := mudaeMigrateFirstEditions(); err != nil {
+		return fmt.Errorf("mudae first-edition migration: %w", err)
+	}
 	return nil
+}
+
+// mudaeMigrateFirstEditions upgrades databases created before First Edition
+// became a global per-rarity claim. When the claim table is empty, it keeps the
+// earliest rolled collectible for each rarity and clears every other legacy FE
+// flag. Once claims exist this is a no-op.
+func mudaeMigrateFirstEditions() error {
+	var claims int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_FIRST_EDITIONS`).Scan(&claims); err != nil {
+		return err
+	}
+	if claims > 0 {
+		return nil
+	}
+	var legacy int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_COLLECTIBLES WHERE FIRST_EDITION = 1`).Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy == 0 {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS
+		(RARITY_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
+		SELECT c.RARITY_ID, c.ID, c.OWNER, c.ACQUIRED_AT
+		FROM MUDAE_COLLECTIBLES c
+		WHERE c.ISSUANCE_TYPE = 'roll'
+		  AND c.ID = (
+			SELECT c2.ID FROM MUDAE_COLLECTIBLES c2
+			WHERE c2.RARITY_ID = c.RARITY_ID AND c2.ISSUANCE_TYPE = 'roll'
+			ORDER BY c2.ACQUIRED_AT ASC, c2.ID ASC
+			LIMIT 1
+		  )`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 0`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 1
+		WHERE ID IN (SELECT COLLECTIBLE_ID FROM MUDAE_FIRST_EDITIONS)`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // mudaeEnsureColumn adds a column to an existing table. It is used only for
@@ -998,17 +1056,36 @@ func mudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, m
 		} else {
 			res.Remaining = -1
 		}
-		res.FirstEdition = firstEditionEnabled && newIssued == 1
-		firstEdition := 0
-		if res.FirstEdition {
-			firstEdition = 1
+		res.FirstEdition = false
+		var existingCopies int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM MUDAE_COLLECTIBLES
+			WHERE OWNER = ? AND CHAR_ID = ? AND RARITY_ID = ? AND REMOVED = 0`,
+			username, characterID, rarityID).Scan(&existingCopies); err != nil {
+			return res, err
 		}
+		res.Duplicate = existingCopies > 0
 		if err := tx.QueryRow(`INSERT INTO MUDAE_COLLECTIBLES
 			(CHAR_ID, RARITY_ID, OWNER, ORIGINAL_OWNER, ACQUIRED_AT, LOCKED, STATE, FIRST_EDITION, ISSUANCE_TYPE, POINTS, REMOVED)
-			VALUES(?, ?, ?, ?, ?, 0, 'owned', ?, 'roll', ?, 0)
+			VALUES(?, ?, ?, ?, ?, 0, 'owned', 0, 'roll', ?, 0)
 			RETURNING ID`,
-			characterID, rarityID, username, username, now, firstEdition, points).Scan(&res.CollectibleID); err != nil {
+			characterID, rarityID, username, username, now, points).Scan(&res.CollectibleID); err != nil {
 			return res, err
+		}
+		if firstEditionEnabled {
+			claim, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS
+				(RARITY_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
+				VALUES(?, ?, ?, ?)`, rarityID, res.CollectibleID, username, now)
+			if err != nil {
+				return res, err
+			}
+			n, _ := claim.RowsAffected()
+			if n > 0 {
+				res.FirstEdition = true
+				if _, err := tx.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 1 WHERE ID = ?`,
+					res.CollectibleID); err != nil {
+					return res, err
+				}
+			}
 		}
 		if _, err := tx.Exec(`INSERT INTO MUDAE_TRANSACTIONS
 			(COLLECTIBLE_ID, FROM_OWNER, TO_OWNER, TX_TYPE, PEBBLES, CREATED_AT, DETAILS)

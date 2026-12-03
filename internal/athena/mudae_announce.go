@@ -199,6 +199,13 @@ func mudaeAnnounceRoll(client *Client, res db.MudaeRollResult) {
 	}
 	if cfg.AnnounceArea && client.Area() != nil {
 		sendAreaServerMessage(client.Area(), areaMsg)
+		if !res.SoldOut && res.Duplicate {
+			if compensation := mudaeCompensationForRarity(res.RarityID); compensation > 0 {
+				sendAreaServerMessage(client.Area(), fmt.Sprintf(
+					"[MUDAE] Duplicate! %s — use /mudae cashout %d for %d Pebbles, or keep the extra copy.",
+					player, res.CollectibleID, compensation))
+			}
+		}
 	}
 	if !mudaeRollQualifiesGlobal(res.RarityID) {
 		return
