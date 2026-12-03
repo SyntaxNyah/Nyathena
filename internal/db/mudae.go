@@ -855,13 +855,32 @@ func MudaeLogAdmin(actor, action, target, details string, at int64) error {
 	return err
 }
 
-// MudaeRoll performs one fully atomic roll. It reserves the cooldown, checks
-// character availability, consumes a lifetime-supply slot (or awards Pebble
-// compensation when sold out), creates the collectible, and records the
-// transaction and roll log. A duplicate request cannot issue twice: the
-// cooldown update and supply update are conditional inside this transaction.
+// MudaeRoll performs one free, fully atomic roll. It reserves the cooldown,
+// checks character availability, consumes a lifetime-supply slot (or awards
+// Pebble compensation when sold out), creates the collectible, and records the
+// transaction and roll log.
 func MudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, maxSupply, compensation int64,
 	cooldownSeconds int64, firstEditionEnabled bool, jackpot bool, baseSlots int, now int64) (MudaeRollResult, error) {
+	return mudaeRoll(username, pebbleIPID, characterID, rarityID, points, maxSupply, compensation,
+		cooldownSeconds, firstEditionEnabled, jackpot, baseSlots, true, 0, now)
+}
+
+// MudaePaidRoll performs one immediate roll for Pebbles. It bypasses the free
+// roll cooldown and deliberately does not reset that cooldown. The Pebble debit
+// and the roll happen in the same transaction, so a failed roll is not charged.
+func MudaePaidRoll(username, pebbleIPID string, characterID, rarityID int, points, maxSupply, compensation int64,
+	firstEditionEnabled bool, jackpot bool, baseSlots int, cost, now int64) (MudaeRollResult, error) {
+	if cost <= 0 {
+		return MudaeRollResult{}, fmt.Errorf("invalid paid roll cost")
+	}
+	return mudaeRoll(username, pebbleIPID, characterID, rarityID, points, maxSupply, compensation,
+		0, firstEditionEnabled, jackpot, baseSlots, false, cost, now)
+}
+
+// mudaeRoll is the shared atomic roll implementation. reserveCooldown is true
+// for free rolls; paid rolls skip the cooldown and pay paidCost from PEBBLES.
+func mudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, maxSupply, compensation int64,
+	cooldownSeconds int64, firstEditionEnabled bool, jackpot bool, baseSlots int, reserveCooldown bool, paidCost int64, now int64) (MudaeRollResult, error) {
 	var res MudaeRollResult
 	if db == nil {
 		return res, fmt.Errorf("database unavailable")
@@ -886,8 +905,29 @@ func MudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, m
 		Scan(&lastRoll); err != nil {
 		return res, err
 	}
-	if cooldownSeconds > 0 && lastRoll > 0 && now < lastRoll+cooldownSeconds {
+	if reserveCooldown && cooldownSeconds > 0 && lastRoll > 0 && now < lastRoll+cooldownSeconds {
 		return res, &MudaeCooldownError{Remaining: lastRoll + cooldownSeconds - now}
+	}
+
+	if paidCost > 0 {
+		if pebbleIPID == "" {
+			return res, fmt.Errorf("paid roll requires a linked game connection")
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO PEBBLES(IPID, BALANCE) VALUES(?, 0)`, pebbleIPID); err != nil {
+			return res, err
+		}
+		var balance int64
+		if err := tx.QueryRow(`SELECT BALANCE FROM PEBBLES WHERE IPID = ?`, pebbleIPID).Scan(&balance); err != nil {
+			return res, err
+		}
+		if balance < paidCost {
+			return res, ErrMudaeInsufficientPebbles
+		}
+		res.PebbleBalance = balance - paidCost
+		if _, err := tx.Exec(`UPDATE PEBBLES SET BALANCE = BALANCE - ? WHERE IPID = ? AND BALANCE >= ?`,
+			paidCost, pebbleIPID, paidCost); err != nil {
+			return res, err
+		}
 	}
 
 	var charName, charStatus string
@@ -982,10 +1022,18 @@ func MudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, m
 	if jackpot {
 		jackpotValue = 1
 	}
-	if _, err := tx.Exec(`UPDATE MUDAE_ACCOUNTS
-		SET LAST_ROLL_AT = ?, TOTAL_ROLLS = TOTAL_ROLLS + 1, JACKPOT_ROLLS = JACKPOT_ROLLS + ?
-		WHERE USERNAME = ?`, now, jackpotValue, username); err != nil {
-		return res, err
+	if reserveCooldown {
+		if _, err := tx.Exec(`UPDATE MUDAE_ACCOUNTS
+			SET LAST_ROLL_AT = ?, TOTAL_ROLLS = TOTAL_ROLLS + 1, JACKPOT_ROLLS = JACKPOT_ROLLS + ?
+			WHERE USERNAME = ?`, now, jackpotValue, username); err != nil {
+			return res, err
+		}
+	} else {
+		if _, err := tx.Exec(`UPDATE MUDAE_ACCOUNTS
+			SET TOTAL_ROLLS = TOTAL_ROLLS + 1, JACKPOT_ROLLS = JACKPOT_ROLLS + ?
+			WHERE USERNAME = ?`, jackpotValue, username); err != nil {
+			return res, err
+		}
 	}
 	compensated := 0
 	if res.Compensated {

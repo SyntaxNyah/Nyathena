@@ -99,7 +99,7 @@ A separate, no-stakes economy for servers that want activities without gambling.
 - **Casual mini-games:** `/minigame slots`, `/minigame blackjack`, `/minigame crash` — high scores and streaks only. They award no Pebbles and use no chips.
 - **Duck pond:** `/pond feed` is free and awards nothing. The ducks may hand you a deterministic fortune-cookie quote.
 - **Quiet activities:** `/cloudwatch`, `/stargaze`, `/nap` and `/fortune` are pure flavour. No rewards, no RNG outcomes.
-- **Shop:** existing non-gambling tags are free for everyone with `/settag`. Only a couple of cheap Pebble tags are sold: `/shop activity`, `/shop community`.
+- **Shop:** existing non-gambling tags are free for everyone with `/settag`. Only a couple of cheap Pebble tags are sold: `/shop activity`, `/shop community`. When MUDAE is enabled, `/shop mudae` also sells immediate character pulls for `paid_roll_cost` Pebbles.
 - **World events:** once per day at 1-in-5 odds, a Wrecked Ship spawns in a random public area with players. `/claimwreck` or `/claim ship` wins. Smaller ambient events (lost satchel, wandering merchant, meteor shower, picnic basket) also spawn. All loot is a bonus; nothing is risked.
 - **Alerts:** `/events off` hides global event alerts for you; `/events on` restores them.
 - **Staff:** `/pebbleset minigames|events true|false` per area, `/grantpebbles <uid> <amount>`.
@@ -115,9 +115,12 @@ Disabled by default. Startup synchronisation runs in the background, so a large
 character file never delays server boot; rolling stays disabled until the first
 sync completes.
 
-- **Rolling:** `/mudae roll`, one roll per account every 12 hours, 72 hours of
-  accumulated playtime required. 18 rarity tiers with normalised weights and
-  permanent lifetime supplies for Rare and above.
+- **Rolling:** `/mudae roll`, one free roll per account every 12 hours, 72 hours
+  of accumulated playtime required. `/mudae roll paid` buys an immediate extra
+  pull for `paid_roll_cost` Pebbles (default 200) without changing the free-roll
+  timer. Paid pulls are also sold through `/shop mudae` and `/mudae shop pulls`.
+  18 rarity tiers with normalised weights and permanent lifetime supplies for
+  Rare and above.
 - **Announcements:** every roll is announced in the roller's area as OOC.
   Sub-1% rarities are also announced globally twice by default, with escalating
   rarity-specific message variants.
@@ -126,9 +129,9 @@ sync completes.
 - **Ownership lookup:** `/mudae who <character> [rarity]` lists who owns each
   variation, for example `/mudae who Rena gold`; `/mudae who <rarity> [page]`
   lists every owner of that rarity, for example `/mudae who gold`.
-- **Collections and showcases:** `/mudae collection`, `/mudae rarest [account]`,
-  favourites, wishlists, locks, custom/automatic showcases and permanent slot
-  upgrades.
+- **Collections and showcases:** `/mudae collection`,
+  `/mudae inventory [account] [page]`, `/mudae rarest [account]`, favourites,
+  wishlists, locks, custom/automatic showcases and permanent slot upgrades.
 - **Trading and sales:** `/mudae trade`, `/mudae sell <id> <price>`,
   `/mudae market`, `/mudae buy`, and a public OOC auction house
   (`/mudae ah`) with Pebbles auctions and character-for-character exchanges.

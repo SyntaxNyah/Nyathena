@@ -419,7 +419,7 @@ func miniGameTop(client *Client, args []string) {
 		var sb strings.Builder
 		sb.WriteString(fmt.Sprintf("\n🎲 %s (Top %d)\n", miniGameTitle(game), len(entries)))
 		for i, e := range entries {
-			name := pebbleDisplayName(e.Username, e.IPID)
+			name := pebbleDisplayName(e.Username)
 			value := fmt.Sprintf("%d", e.Score)
 			if game == miniGameCrash {
 				value = fmt.Sprintf("%.2fx", float64(e.Score)/100)

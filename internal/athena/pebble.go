@@ -63,25 +63,13 @@ func pebbleModeGuard(client *Client) bool {
 	return true
 }
 
-// shortIPID returns a privacy-preserving display fallback for anonymous
-// leaderboard entries.
-func shortIPID(ipid string) string {
-	if len(ipid) > 8 {
-		return ipid[:8] + "…"
-	}
-	if ipid == "" {
-		return "Anonymous"
-	}
-	return ipid
-}
-
-// pebbleDisplayName resolves a linked username, falling back to a shortened
-// IPID so anonymous players still appear on leaderboards.
-func pebbleDisplayName(name, ipid string) string {
-	if name != "" {
+// pebbleDisplayName returns the linked account name. Anonymous leaderboard
+// entries are shown as "Anonymous" — IPIDs are never exposed publicly.
+func pebbleDisplayName(name string) string {
+	if strings.TrimSpace(name) != "" {
 		return name
 	}
-	return shortIPID(ipid)
+	return "Anonymous"
 }
 
 // pebbleWelcomeMsg is sent once on join when Pebble Mode is on.
@@ -266,7 +254,7 @@ func pebbleTopGlobal(client *Client, args []string) {
 	sb.WriteString(fmt.Sprintf("\n🪨 Global Pebble Leaderboard (Top %d)\n", len(entries)))
 	for i, e := range entries {
 		sb.WriteString(fmt.Sprintf("  %2d. %v — %d Pebbles\n", i+1,
-			pebbleDisplayName(e.Username, e.IPID), e.Balance))
+			pebbleDisplayName(e.Username), e.Balance))
 	}
 	client.SendServerMessage(sb.String())
 }
@@ -317,17 +305,20 @@ func pebbleTopArea(client *Client, args []string) {
 }
 
 func printPebbleHelp(client *Client) {
-	client.SendServerMessage(
-		"\n🪨 Pebble Mode\n" +
-			"  /pebble · /pebble top [n] · /pebble area [n]\n" +
-			"  /daily +3 Pebbles (20h) · /explore +2 (2h) · /cast +1 (1h)\n" +
-			"  /minigame slots|blackjack|crash — no stakes, no Pebble rewards\n" +
-			"  /pond · /ducks · /fortune — feed the ducks, read a fortune\n" +
-			"  /shop · /shop classic (free tags) · /settag · /mytags\n" +
-			"  /claim ship · /claimwreck — claim world-event loot\n" +
-			"  /events off — hide world-event alerts for yourself\n\n" +
-			"Pebbles are earned only through optional activities and world events.\n" +
-			"No playtime grinding. No trading. No stakes.")
+	msg := "\n🪨 Pebble Mode\n" +
+		"  /pebble · /pebble top [n] · /pebble area [n]\n" +
+		"  /daily +3 Pebbles (20h) · /explore +2 (2h) · /cast +1 (1h)\n" +
+		"  /minigame slots|blackjack|crash — no stakes, no Pebble rewards\n" +
+		"  /pond · /ducks · /fortune — feed the ducks, read a fortune\n" +
+		"  /shop · /shop classic (free tags) · /shop mudae · /settag · /mytags\n" +
+		"  /claim ship · /claimwreck — claim world-event loot\n" +
+		"  /events off — hide world-event alerts for yourself\n\n" +
+		"Pebbles are earned only through optional activities and world events.\n" +
+		"No playtime grinding. No trading. No stakes."
+	if pull, ok := mudaePaidPullShopItem(); ok && mudaeOn() {
+		msg += fmt.Sprintf("\nMUDAE pull: %d Pebbles each — /shop mudae", pull.Price)
+	}
+	client.SendServerMessage(msg)
 }
 
 // ── Staff commands ────────────────────────────────────────────────────────────

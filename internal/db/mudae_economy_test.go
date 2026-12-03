@@ -390,3 +390,45 @@ func TestMudaeRarestCollectiblesOrdersByRarity(t *testing.T) {
 		t.Fatalf("unexpected full rarity order: %+v", rows)
 	}
 }
+
+func TestMudaePaidRollKeepsFreeCooldownTicking(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"PaidChar"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	char, ok, err := MudaeCharacterByName("PaidChar")
+	if err != nil || !ok {
+		t.Fatalf("character: ok=%v err=%v", ok, err)
+	}
+	mudaeTestUser(t, "alice", "ip-alice")
+	if _, err := AddPebbles("ip-alice", 1000); err != nil {
+		t.Fatalf("seed pebbles: %v", err)
+	}
+	const cooldown = int64(12 * 3600)
+	if _, err := MudaeRoll("alice", "ip-alice", char.ID, 8, 1, 0, 0, cooldown, true, false, 3, now); err != nil {
+		t.Fatalf("free roll: %v", err)
+	}
+
+	paid, err := MudaePaidRoll("alice", "ip-alice", char.ID, 8, 1, 0, 0, true, false, 3, 200, now+10*3600)
+	if err != nil {
+		t.Fatalf("paid roll: %v", err)
+	}
+	if paid.PebbleBalance != 800 {
+		t.Fatalf("paid roll balance = %d, want 800", paid.PebbleBalance)
+	}
+	balance, err := GetPebbleBalance("ip-alice")
+	if err != nil || balance != 800 {
+		t.Fatalf("stored balance = %d, err=%v; want 800", balance, err)
+	}
+	remaining, err := MudaeCooldownRemaining("alice", cooldown, now+10*3600)
+	if err != nil {
+		t.Fatalf("cooldown: %v", err)
+	}
+	if remaining != 2*3600 {
+		t.Fatalf("free cooldown remaining = %d, want %d", remaining, 2*3600)
+	}
+	if _, err := MudaeRoll("alice", "ip-alice", char.ID, 8, 1, 0, 0, cooldown, true, false, 3, now+10*3600+1); err == nil {
+		t.Fatal("free roll should still be on cooldown after a paid roll")
+	}
+}

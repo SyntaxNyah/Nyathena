@@ -236,7 +236,8 @@ func cmdMudaeCount(client *Client, args []string) {
 		account, total, unique, points))
 }
 
-// cmdMudaeInventory is an alias of the player's own collection.
+// cmdMudaeInventory is an alias of /mudae collection. It accepts
+// [account] [page], so any player's collection can be viewed.
 func cmdMudaeInventory(client *Client, args []string) {
 	if len(args) == 0 {
 		cmdMudaeCollection(client, nil)

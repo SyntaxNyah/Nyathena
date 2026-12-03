@@ -296,11 +296,8 @@ func cmdJobTop(client *Client, args []string, usage string) {
 	sb.Grow(40 + len(entries)*35)
 	sb.WriteString(fmt.Sprintf("\n💼 Job Earnings Leaderboard (Top %d)\n", len(entries)))
 	for i, e := range entries {
-		name := e.Username
-		if name == "" {
-			name = e.IPID
-		}
-		sb.WriteString(fmt.Sprintf("  %2d. %-20v  %d %s earned\n", i+1, name, e.Total, pebbleCurrencyName()))
+		sb.WriteString(fmt.Sprintf("  %2d. %-20v  %d %s earned\n", i+1,
+			pebbleDisplayName(e.Username), e.Total, pebbleCurrencyName()))
 	}
 	client.SendServerMessage(sb.String())
 }

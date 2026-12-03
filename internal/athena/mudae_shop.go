@@ -75,6 +75,33 @@ func mudaeShopItemByQuery(query string) (mudaeShopItem, bool) {
 	return mudaeShopItem{}, false
 }
 
+// mudaePaidPullShopItem returns the configurable paid-pull item when paid
+// pulls are enabled. It is a consumable action, not a permanent unlock, so it
+// is deliberately kept out of the static cosmetic index.
+func mudaePaidPullShopItem() (mudaeShopItem, bool) {
+	cost := mudaePaidRollCost()
+	if cost <= 0 {
+		return mudaeShopItem{}, false
+	}
+	return mudaeShopItem{
+		ID:       "waifu_pull",
+		Name:     "Waifu Pull",
+		Category: "pulls",
+		Price:    cost,
+		Desc:     "One immediate pull. Bypasses, but does not reset, the free roll cooldown.",
+	}, true
+}
+
+func mudaeIsPaidPullQuery(query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	q = strings.ReplaceAll(q, " ", "_")
+	switch q {
+	case "waifu_pull", "mudae_pull", "paid_pull", "extra_pull", "pull":
+		return true
+	}
+	return false
+}
+
 // cmdMudaeShop handles /mudae shop [category|showcase].
 func cmdMudaeShop(client *Client, args []string) {
 	if len(args) > 0 && strings.EqualFold(args[0], "showcase") {
@@ -85,10 +112,17 @@ func cmdMudaeShop(client *Client, args []string) {
 	if len(args) > 0 {
 		category = strings.ToLower(args[0])
 	}
+	if category == "pull" || category == "waifu" || category == "rolls" {
+		category = "pulls"
+	}
+	items := append([]mudaeShopItem(nil), mudaeShopItems...)
+	if pull, ok := mudaePaidPullShopItem(); ok {
+		items = append(items, pull)
+	}
 	var sb strings.Builder
-	sb.WriteString("[MUDAE] Shop — cosmetic items and permanent unlocks\n")
+	sb.WriteString("[MUDAE] Shop — cosmetic items, permanent unlocks and paid pulls\n")
 	count := 0
-	for _, it := range mudaeShopItems {
+	for _, it := range items {
 		if category != "" && it.Category != category {
 			continue
 		}
@@ -119,6 +153,10 @@ func cmdMudaeBuy(client *Client, args []string) {
 			cmdMudaeBuyListing(client, id)
 			return
 		}
+	}
+	if mudaeIsPaidPullQuery(strings.Join(args, " ")) {
+		cmdMudaeRoll(client, []string{"paid"})
+		return
 	}
 	username, ok := mudaeRequireAccount(client)
 	if !ok {

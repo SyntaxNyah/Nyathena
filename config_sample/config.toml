@@ -1700,6 +1700,10 @@ min_playtime_hours = 72
 # Per-account roll cooldown. The reservation is atomic.
 roll_cooldown_hours = 12
 
+# Pebble price of one immediate extra pull. Paid pulls bypass the free roll
+# cooldown and do not reset it. Set to 0 to disable paid pulls.
+paid_roll_cost = 200
+
 # Every completed roll is announced in the roller's area as OOC.
 announce_area = true
 

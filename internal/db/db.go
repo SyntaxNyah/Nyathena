@@ -2647,8 +2647,7 @@ type UnscrambleEntry struct {
 	// Username is the registered account name linked to the IPID, if any.
 	// Falls back to an empty string when the player has no account.
 	Username string
-	// IPID is the player's connection fingerprint, used as a display-name
-	// fallback when Username is empty.
+	// IPID is the internal database key. It is never displayed publicly.
 	IPID string
 	// Wins is the total number of unscramble puzzles solved.
 	Wins int64
@@ -2679,7 +2678,8 @@ func GetUnscrambleWins(ipid string) (int64, error) {
 }
 
 // GetTopUnscrambleWins returns the top n players by unscramble wins.
-// Players without a linked account fall back to their IPID as the display name.
+// Anonymous entries are returned with an empty Username; callers display them
+// as "Anonymous" rather than exposing the IPID.
 func GetTopUnscrambleWins(n int) ([]UnscrambleEntry, error) {
 	if db == nil {
 		return nil, nil
@@ -2734,8 +2734,7 @@ ON CONFLICT(IPID, JOB) DO UPDATE SET LAST_AT = excluded.LAST_AT`, ipid, job, now
 type JobEarningsEntry struct {
 	// Username is the registered account name, or empty for anonymous players.
 	Username string
-	// IPID is the player's connection fingerprint, used as a display-name
-	// fallback when Username is empty.
+	// IPID is the internal database key. It is never displayed publicly.
 	IPID string
 	// Total is the cumulative chips earned from jobs.
 	Total int64
@@ -2753,7 +2752,8 @@ ON CONFLICT(IPID) DO UPDATE SET TOTAL = TOTAL + excluded.TOTAL`, ipid, amount)
 }
 
 // GetTopJobEarnings returns the top n players by cumulative job-earned chips.
-// Players without a linked account fall back to their IPID as the display name.
+// Anonymous entries are returned with an empty Username; callers must display
+// them as "Anonymous" rather than exposing the IPID.
 func GetTopJobEarnings(n int) ([]JobEarningsEntry, error) {
 	if db == nil {
 		return nil, nil

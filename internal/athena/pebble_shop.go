@@ -23,8 +23,9 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/db"
 )
 
-// Pebble Mode has its own cosmetic-only catalog. There are no passes, no
-// cooldown reductions and no passive income: Pebbles buy tags, nothing else.
+// Pebble Mode has its own cosmetic-only tag catalog. Pebbles can also buy
+// optional MUDAE pulls; there are no passes, cooldown reductions or passive
+// income.
 
 type pebbleShopItem struct {
 	id          string
@@ -133,15 +134,17 @@ func cmdPebbleShop(client *Client, args []string) {
 			client.SendServerMessage("Usage: /shop buy <item_id>")
 			return
 		}
-		pebbleShopBuy(client, args[1])
+		pebbleShopBuy(client, strings.Join(args[1:], " "))
 	case "items", "owned", "inventory":
 		printPebbleOwned(client)
+	case "mudae", "pulls", "pull", "waifu":
+		printPebbleMudaeShop(client)
 	case "passes", "passive", "upgrades":
-		client.SendServerMessage("Pebble Mode has no upgrades. Pebbles buy cosmetic tags only — no cooldown passes, no passive income, no grinding.")
+		client.SendServerMessage("Pebble Mode has no upgrades. Pebbles buy cosmetic tags and optional MUDAE pulls — no cooldown passes, no passive income, no grinding.")
 	case "help":
 		printPebbleShopOverview(client)
 	default:
-		client.SendServerMessage("Usage: /shop | /shop classic | /shop activity | /shop community | /shop buy <item_id> | /shop items")
+		client.SendServerMessage("Usage: /shop | /shop classic | /shop activity | /shop community | /shop mudae | /shop buy <item_id> | /shop items")
 	}
 }
 
@@ -160,7 +163,7 @@ func printPebbleShopOverview(client *Client) {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("\n🪨 Pebble Shop — Balance: %d Pebbles | Active tag: %s\n", bal, activeDisplay))
 	sb.WriteString("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	sb.WriteString("Cosmetic tags only. No upgrades, no grinding, no hierarchy.\n\n")
+	sb.WriteString("Cosmetic tags and optional MUDAE pulls. No upgrades, no grinding, no hierarchy.\n\n")
 	sb.WriteString("🆓 All existing non-gambling tags are FREE: /shop classic\n\n")
 	sb.WriteString("📂 Pebble-priced tags:\n")
 	for _, cat := range pebbleShopCategories {
@@ -181,10 +184,35 @@ func printPebbleShopOverview(client *Client) {
 		sb.WriteString(fmt.Sprintf("  %s %-10s — %d tags (owned: %d) → /shop %s\n",
 			cat.emoji, cat.displayName, count, ownedCount, cat.key))
 	}
+	if pull, ok := mudaePaidPullShopItem(); ok && mudaeOn() {
+		sb.WriteString(fmt.Sprintf("\n🎴 MUDAE pulls: %d Pebbles each — /shop mudae\n", pull.Price))
+	}
 	sb.WriteString("\n🛒 Commands:\n")
 	sb.WriteString("  /shop buy <item_id> — buy a cosmetic tag with Pebbles\n")
 	sb.WriteString("  /shop items         — list tags you own\n")
 	sb.WriteString("  /settag <id>|none   — equip or remove your active tag\n")
+	client.SendServerMessage(sb.String())
+}
+
+// printPebbleMudaeShop shows the optional MUDAE paid-pull action. It is not a
+// permanent tag, so it deliberately lives outside pebbleShopItems.
+func printPebbleMudaeShop(client *Client) {
+	if !mudaeOn() {
+		client.SendServerMessage("MUDAE is not enabled on this server.")
+		return
+	}
+	pull, ok := mudaePaidPullShopItem()
+	if !ok {
+		client.SendServerMessage("Paid MUDAE pulls are disabled on this server.")
+		return
+	}
+	var sb strings.Builder
+	sb.WriteString("\n🎴 MUDAE Pull Shop\n")
+	sb.WriteString(fmt.Sprintf("  %-20s %d Pebbles each\n", pull.ID, pull.Price))
+	sb.WriteString("  " + pull.Desc + "\n\n")
+	sb.WriteString("  /shop buy waifu_pull — spend Pebbles and pull now\n")
+	sb.WriteString("  /mudae roll paid     — same purchase from MUDAE\n")
+	sb.WriteString("A paid pull does not change your free-roll cooldown; it keeps ticking.")
 	client.SendServerMessage(sb.String())
 }
 
@@ -279,6 +307,18 @@ func printPebbleOwned(client *Client) {
 }
 
 func pebbleShopBuy(client *Client, itemID string) {
+	if mudaeIsPaidPullQuery(itemID) {
+		if !mudaeOn() {
+			client.SendServerMessage("MUDAE is not enabled on this server.")
+			return
+		}
+		if _, ok := mudaePaidPullShopItem(); !ok {
+			client.SendServerMessage("Paid MUDAE pulls are disabled on this server.")
+			return
+		}
+		cmdMudaeRoll(client, []string{"paid"})
+		return
+	}
 	it, ok := pebbleShopItemByID(itemID)
 	if !ok {
 		if isGamblingLegacyTag(itemID) {

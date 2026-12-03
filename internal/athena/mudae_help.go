@@ -50,6 +50,9 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("\nGetting started:\n")
 		sb.WriteString("  /mudae — introduction and eligibility status\n")
 		sb.WriteString("  /mudae roll — roll a random character (12-hour cooldown)\n")
+		if cost := mudaePaidRollCost(); cost > 0 {
+			sb.WriteString(fmt.Sprintf("  /mudae roll paid — extra pull for %d Pebbles (free cooldown keeps ticking)\n", cost))
+		}
 		sb.WriteString("  /mudae balance — view your Pebbles\n")
 		sb.WriteString("  /mudae pity — view pity progress (if enabled)\n")
 		sb.WriteString("  /mudae pool <character> [rarity] — how many copies are left\n")
@@ -58,7 +61,7 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("\nCollection commands:\n")
 		sb.WriteString("  /mudae collection [account] [page] — view a collection\n")
 		sb.WriteString("  /mudae rarest [account] — view a player's 10 rarest collectibles\n")
-		sb.WriteString("  /mudae inventory [page] — view your collectibles\n")
+		sb.WriteString("  /mudae inventory [account] [page] — view any player's collectibles\n")
 		sb.WriteString("  /mudae count [account] — collectible count and points\n")
 		sb.WriteString("  /mudae search <name> — search characters and collectibles\n")
 		sb.WriteString("  /mudae favorites — view favourite characters\n")
@@ -73,7 +76,7 @@ func renderMudaeHelp(client *Client, page int) string {
 		sb.WriteString("  /mudae showcase [account] — view a showcase\n")
 		sb.WriteString("  /mudae showcase build|add|remove|clear|move|preview|save\n")
 		sb.WriteString("  /mudae showcase auto|manual|slots\n")
-		sb.WriteString("  /mudae shop [category] · /mudae shop showcase\n")
+		sb.WriteString("  /mudae shop [category] · /mudae shop showcase · /mudae shop pulls\n")
 		sb.WriteString("  /mudae buy <item|showcase> — buy cosmetics or showcase capacity\n")
 		sb.WriteString("  /mudae give <account> <collectible_id> — transfer a collectible\n")
 		sb.WriteString("  /mudae titles · /mudae title <title_id> — equip a title\n")

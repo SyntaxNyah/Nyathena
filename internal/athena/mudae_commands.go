@@ -81,7 +81,7 @@ func cmdMudae(client *Client, args []string, usage string) {
 	}
 	switch sub {
 	case "roll":
-		cmdMudaeRoll(client)
+		cmdMudaeRoll(client, rest)
 	case "pool", "supply":
 		cmdMudaePool(client, rest)
 	case "balance", "pebbles":
@@ -92,7 +92,7 @@ func cmdMudae(client *Client, args []string, usage string) {
 		cmdMudaeCollection(client, rest)
 	case "rarest", "top10":
 		cmdMudaeRarest(client, rest)
-	case "inventory":
+	case "inventory", "inv":
 		cmdMudaeInventory(client, rest)
 	case "count":
 		cmdMudaeCount(client, rest)
@@ -236,6 +236,9 @@ func mudaePrintIntro(client *Client) {
 		sb.WriteString("  " + e.Reason + "\n")
 	}
 	sb.WriteString("\n  /mudae roll — roll a character\n")
+	if cost := mudaePaidRollCost(); cost > 0 {
+		sb.WriteString(fmt.Sprintf("  /mudae roll paid — extra pull for %d Pebbles (free timer keeps ticking)\n", cost))
+	}
 	sb.WriteString("  /mudae pool <character> [rarity] — check remaining lifetime supply\n")
 	sb.WriteString("  /mudae who <character> [rarity] — see who owns each variation\n")
 	sb.WriteString("  /mudae rarest [account] — view a player's 10 rarest collectibles\n")

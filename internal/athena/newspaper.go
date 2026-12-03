@@ -227,7 +227,7 @@ func buildSectionUnscrambleTop() string {
 	var sb strings.Builder
 	sb.WriteString("🔤 UNSCRAMBLE CHAMPIONS — Fastest Solvers")
 	for i, e := range entries {
-		fmt.Fprintf(&sb, "\n  %d. %s — %d win(s)", i+1, e.Username, e.Wins)
+		fmt.Fprintf(&sb, "\n  %d. %s — %d win(s)", i+1, pebbleDisplayName(e.Username), e.Wins)
 	}
 	return sb.String()
 }
@@ -315,7 +315,7 @@ func buildSectionJobMarket() string {
 	var sb strings.Builder
 	sb.WriteString("💼 JOB MARKET REPORT — Top Workers This Issue")
 	for i, e := range entries {
-		fmt.Fprintf(&sb, "\n  %d. %s — %d chips earned", i+1, e.Username, e.Total)
+		fmt.Fprintf(&sb, "\n  %d. %s — %d chips earned", i+1, pebbleDisplayName(e.Username), e.Total)
 	}
 	return sb.String()
 }

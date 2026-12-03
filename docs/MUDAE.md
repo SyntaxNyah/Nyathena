@@ -90,9 +90,18 @@ explicitly reopens them with the audited `--reopen` flag.
 
 ```
 /mudae roll
+/mudae roll paid
 ```
 
-One roll per account every 12 hours by default. Every completed roll is
+One free roll per account every 12 hours by default. A paid pull costs
+`paid_roll_cost` Pebbles (default **200**) and can be used immediately, even
+while the free roll is on cooldown. A paid pull **does not reset or shorten the
+free-roll timer**: if 10 hours remain, they still remain after the paid pull.
+Set `paid_roll_cost = 0` to disable paid pulls. They are also available from
+the Pebble shop: `/shop mudae`, `/shop buy waifu_pull`, or
+`/mudae buy waifu_pull`.
+
+Every completed roll is
 announced once in the roller's area as OOC. If the selected rarity's normalised
 probability is below `global_announce_below_percent` (default 1%), it is also
 announced globally `global_announce_repeat` times (default twice).
@@ -127,8 +136,8 @@ The full, paginated command reference is available in-game:
 
 Highlights:
 
-- Collection: `/mudae collection`, `rarest`, `inventory`, `count`, `search`,
-  `favorites`, `wishlist`, `lock`, `unlock`
+- Collection: `/mudae collection [account] [page]`, `inventory [account] [page]`,
+  `rarest`, `count`, `search`, `favorites`, `wishlist`, `lock`, `unlock`
 - Showcase: `/mudae showcase`, `showcase build/add/remove/clear/move/preview/save`,
   `showcase auto/manual/slots`, `/mudae buy showcase`
 - Sales: `/mudae sell <id> <price>`, `/mudae market`, `/mudae buy <listing_id>`,

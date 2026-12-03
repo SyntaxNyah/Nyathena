@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"github.com/MangosArentLiterature/Athena/internal/db"
@@ -43,10 +44,41 @@ func mudaeRollCooldownSeconds() int64 {
 	return mudaeHoursToSeconds(cfg.RollCooldownHours)
 }
 
-// cmdMudaeRoll handles /mudae roll.
-func cmdMudaeRoll(client *Client) {
+// mudaePaidRollCost returns the configured Pebble price for one paid pull.
+// Zero means paid pulls are disabled.
+func mudaePaidRollCost() int64 {
+	cfg := mudaeCfg()
+	if cfg == nil || cfg.PaidRollCost <= 0 {
+		return 0
+	}
+	return cfg.PaidRollCost
+}
+
+// cmdMudaeRoll handles /mudae roll and /mudae roll paid. The free roll keeps
+// its cooldown; a paid roll costs Pebbles and is available immediately without
+// resetting the free cooldown.
+func cmdMudaeRoll(client *Client, args []string) {
+	if len(args) > 1 {
+		client.SendServerMessage("Usage: /mudae roll [paid]")
+		return
+	}
+	paid := false
+	if len(args) == 1 {
+		switch strings.ToLower(args[0]) {
+		case "paid", "buy", "pull", "pebbles":
+			paid = true
+		default:
+			client.SendServerMessage("Usage: /mudae roll [paid]")
+			return
+		}
+	}
 	if !mudaeOn() {
 		client.SendServerMessage("MUDAE is not enabled on this server.")
+		return
+	}
+	paidCost := mudaePaidRollCost()
+	if paid && paidCost <= 0 {
+		client.SendServerMessage("[MUDAE] Paid pulls are disabled on this server.")
 		return
 	}
 	elig, ok := mudaeRequireEligible(client)
@@ -76,24 +108,53 @@ func cmdMudaeRoll(client *Client) {
 	cfg := mudaeCfg()
 	firstEdition := cfg == nil || cfg.FirstEditionEnabled
 	jackpot := rarityID >= 9
-	res, err := db.MudaeRoll(
-		elig.Username,
-		client.Ipid(),
-		character.ID,
-		rarityID,
-		mudaePointsForRarity(rarityID),
-		mudaeSupplyForRarity(rarityID),
-		mudaeCompensationForRarity(rarityID),
-		mudaeRollCooldownSeconds(),
-		firstEdition,
-		jackpot,
-		mudaeBaseShowcaseSlots(),
-		time.Now().Unix(),
-	)
+	var res db.MudaeRollResult
+	var err error
+	if paid {
+		res, err = db.MudaePaidRoll(
+			elig.Username,
+			client.Ipid(),
+			character.ID,
+			rarityID,
+			mudaePointsForRarity(rarityID),
+			mudaeSupplyForRarity(rarityID),
+			mudaeCompensationForRarity(rarityID),
+			firstEdition,
+			jackpot,
+			mudaeBaseShowcaseSlots(),
+			paidCost,
+			time.Now().Unix(),
+		)
+	} else {
+		res, err = db.MudaeRoll(
+			elig.Username,
+			client.Ipid(),
+			character.ID,
+			rarityID,
+			mudaePointsForRarity(rarityID),
+			mudaeSupplyForRarity(rarityID),
+			mudaeCompensationForRarity(rarityID),
+			mudaeRollCooldownSeconds(),
+			firstEdition,
+			jackpot,
+			mudaeBaseShowcaseSlots(),
+			time.Now().Unix(),
+		)
+	}
 	if err != nil {
 		var cd *db.MudaeCooldownError
 		if errors.As(err, &cd) {
-			client.SendServerMessage(fmt.Sprintf("[MUDAE] You can roll again in %s.", formatCooldownRemaining(cd.Remaining)))
+			msg := fmt.Sprintf("[MUDAE] You can roll again in %s.", formatCooldownRemaining(cd.Remaining))
+			if paidCost > 0 {
+				msg += fmt.Sprintf(" Use /mudae roll paid to pull now for %d Pebbles.", paidCost)
+			}
+			client.SendServerMessage(msg)
+			return
+		}
+		if errors.Is(err, db.ErrMudaeInsufficientPebbles) {
+			balance, _ := db.GetPebbleBalance(client.Ipid())
+			client.SendServerMessage(fmt.Sprintf(
+				"[MUDAE] A paid pull costs %d Pebbles. Your balance: %d.", paidCost, balance))
 			return
 		}
 		if errors.Is(err, db.ErrMudaeCharacterUnavailable) {
@@ -113,9 +174,13 @@ func cmdMudaeRoll(client *Client) {
 	// is quiet. It is not a second roll announcement; the OOC line above is the
 	// public one.
 	if res.SoldOut {
-		client.SendServerMessage(fmt.Sprintf(
+		msg := fmt.Sprintf(
 			"[MUDAE] %s SOLD OUT — you received %d Pebbles. Balance: %d.",
-			rarity.Name, res.Compensation, res.PebbleBalance))
+			rarity.Name, res.Compensation, res.PebbleBalance)
+		if paid {
+			msg += fmt.Sprintf(" Paid pull: %d Pebbles.", paidCost)
+		}
+		client.SendServerMessage(msg)
 		return
 	}
 	extra := ""
@@ -123,12 +188,20 @@ func cmdMudaeRoll(client *Client) {
 		extra = " ✦ First Edition"
 	}
 	if res.Remaining >= 0 {
-		client.SendServerMessage(fmt.Sprintf(
+		msg := fmt.Sprintf(
 			"[MUDAE] You obtained %s %s (#%d)%s — %d/%d left.",
-			rarity.Name, res.CharacterName, res.CollectibleID, extra, res.Remaining, res.MaxSupply))
+			rarity.Name, res.CharacterName, res.CollectibleID, extra, res.Remaining, res.MaxSupply)
+		if paid {
+			msg += fmt.Sprintf(" Paid %d Pebbles. Balance: %d.", paidCost, res.PebbleBalance)
+		}
+		client.SendServerMessage(msg)
 	} else {
-		client.SendServerMessage(fmt.Sprintf(
+		msg := fmt.Sprintf(
 			"[MUDAE] You obtained %s %s (#%d)%s — unlimited supply.",
-			rarity.Name, res.CharacterName, res.CollectibleID, extra))
+			rarity.Name, res.CharacterName, res.CollectibleID, extra)
+		if paid {
+			msg += fmt.Sprintf(" Paid %d Pebbles. Balance: %d.", paidCost, res.PebbleBalance)
+		}
+		client.SendServerMessage(msg)
 	}
 }

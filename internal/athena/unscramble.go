@@ -282,17 +282,7 @@ func cmdUnscramble(client *Client, args []string, _ string) {
 		var sb strings.Builder
 		sb.WriteString(fmt.Sprintf("\n🔤 Unscramble Leaderboard (Top %d)\n", n))
 		for i, e := range entries {
-			name := e.Username
-			if name == "" {
-				if len(e.IPID) > 8 {
-					name = e.IPID[:8] + "…"
-				} else if len(e.IPID) > 0 {
-					name = e.IPID
-				} else {
-					name = "Anonymous"
-				}
-			}
-			sb.WriteString(fmt.Sprintf("  %2d. %v — %d wins\n", i+1, name, e.Wins))
+			sb.WriteString(fmt.Sprintf("  %2d. %v — %d wins\n", i+1, pebbleDisplayName(e.Username), e.Wins))
 		}
 		client.SendServerMessage(sb.String())
 		return

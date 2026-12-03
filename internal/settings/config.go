@@ -342,6 +342,10 @@ type MudaeConfig struct {
 	// atomic, so duplicate requests cannot produce two rolls.
 	RollCooldownHours int `toml:"roll_cooldown_hours"`
 
+	// PaidRollCost is the Pebble price of one immediate extra pull. Paid pulls
+	// bypass the free roll cooldown. 0 disables paid pulls.
+	PaidRollCost int64 `toml:"paid_roll_cost"`
+
 	// AnnounceArea sends every completed roll to the roller's area as OOC.
 	AnnounceArea bool `toml:"announce_area"`
 
@@ -458,6 +462,7 @@ func DefaultMudaeConfig() MudaeConfig {
 		Enabled:                    false,
 		MinPlaytimeHours:           72,
 		RollCooldownHours:          12,
+		PaidRollCost:               200,
 		AnnounceArea:               true,
 		GlobalAnnounceBelowPercent: 1.0,
 		GlobalAnnounceRepeat:       2,
