@@ -491,7 +491,7 @@ func TestMudaeDuplicateCashoutPermanentlyConsumesLimitedCopy(t *testing.T) {
 	}
 }
 
-func TestMudaeFirstEditionIsGlobalPerRarity(t *testing.T) {
+func TestMudaeFirstEditionIsPerCharacter(t *testing.T) {
 	defer setupMudaeTestDB(t)()
 	now := int64(1_700_000_000)
 	if _, err := MudaeSyncCharacters([]string{"Alpha", "Beta"}, true, now); err != nil {
@@ -507,17 +507,66 @@ func TestMudaeFirstEditionIsGlobalPerRarity(t *testing.T) {
 	}
 	first, err := MudaeRoll("alice", "ip-alice", alpha.ID, 0, 1, 0, 10, 0, true, false, 3, now)
 	if err != nil || !first.FirstEdition {
-		t.Fatalf("first Common roll: %+v err=%v; want First Edition", first, err)
+		t.Fatalf("Alpha's first roll: %+v err=%v; want First Edition", first, err)
 	}
 	second, err := MudaeRoll("bob", "ip-bob", beta.ID, 0, 1, 0, 10, 0, true, false, 3, now+1)
+	if err != nil || !second.FirstEdition {
+		t.Fatalf("Beta's first roll: %+v err=%v; want First Edition", second, err)
+	}
+	repeat, err := MudaeRoll("alice", "ip-alice", alpha.ID, 1, 2, 0, 50, 0, true, false, 3, now+2)
 	if err != nil {
-		t.Fatalf("second Common roll: %v", err)
+		t.Fatalf("Alpha's second rarity roll: %v", err)
 	}
-	if second.FirstEdition {
-		t.Fatal("only the first roll of a rarity may be First Edition")
+	if repeat.FirstEdition {
+		t.Fatal("a character's later copy must not be First Edition, even in another rarity")
 	}
-	uncommon, err := MudaeRoll("bob", "ip-bob", beta.ID, 1, 2, 0, 50, 0, true, false, 3, now+2)
-	if err != nil || !uncommon.FirstEdition {
-		t.Fatalf("first Uncommon roll: %+v err=%v; want First Edition", uncommon, err)
+	repeat, err = MudaeRoll("bob", "ip-bob", beta.ID, 1, 2, 0, 50, 0, true, false, 3, now+3)
+	if err != nil {
+		t.Fatalf("Beta's second rarity roll: %v", err)
+	}
+	if repeat.FirstEdition {
+		t.Fatal("a character's later copy must not be First Edition, even in another rarity")
+	}
+}
+
+func TestMudaeFirstEditionMigrationRestoresOnePerCharacter(t *testing.T) {
+	defer setupMudaeTestDB(t)()
+	now := int64(1_700_000_000)
+	if _, err := MudaeSyncCharacters([]string{"Alpha", "Beta", "Gamma"}, true, now); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	ids := make(map[string]int64)
+	for i, name := range []string{"Alpha", "Beta", "Gamma"} {
+		char, ok, _ := MudaeCharacterByName(name)
+		if !ok {
+			t.Fatalf("%s not found", name)
+		}
+		res, err := MudaeRoll("alice", "ip-alice", char.ID, 0, 1, 0, 10, 0, true, false, 3, now+int64(i))
+		if err != nil {
+			t.Fatalf("roll %s: %v", name, err)
+		}
+		ids[name] = res.CollectibleID
+	}
+	// Simulate the broken intermediate migration: only Alpha retained FE.
+	if _, err := db.Exec(`DELETE FROM MUDAE_FIRST_EDITIONS_CHAR`); err != nil {
+		t.Fatalf("clear claims: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 0`); err != nil {
+		t.Fatalf("clear FE: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 1 WHERE ID = ?`, ids["Alpha"]); err != nil {
+		t.Fatalf("seed legacy FE: %v", err)
+	}
+	if err := mudaeMigrateFirstEditions(); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for _, name := range []string{"Alpha", "Beta", "Gamma"} {
+		c, ok, err := MudaeCollectibleByID(ids[name])
+		if err != nil || !ok {
+			t.Fatalf("%s collectible: ok=%v err=%v", name, ok, err)
+		}
+		if !c.FirstEdition {
+			t.Fatalf("%s lost First Edition after per-character migration", name)
+		}
 	}
 }

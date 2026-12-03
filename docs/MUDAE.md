@@ -108,10 +108,11 @@ by default; higher rarities use their configured values). For limited rarities,
 the copy is gone for good: lifetime issuance is not reduced, so it is not
 returned to the pool.
 
-**First Edition** is global per rarity: only the first successful roll of
-Common, the first of Uncommon, the first of Rare, and so on receives it. Admin
-grants never claim First Edition. Existing databases are normalised once so
-each rarity keeps only its earliest rolled First Edition.
+**First Edition** is per character: only the first successful roll of each
+character receives it. Later copies of the same character — even in another
+rarity — do not get FE. Admin grants never claim First Edition. Existing
+databases are normalised once so each character keeps only its earliest rolled
+First Edition.
 
 Every completed roll is
 announced once in the roller's area as OOC. If the selected rarity's normalised

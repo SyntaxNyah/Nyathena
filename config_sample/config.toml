@@ -1746,8 +1746,8 @@ max_source_character_count = 200000
 roll_log_retention_days = 365
 sync_log_retention_days = 180
 
-# First Edition is a global claim per rarity: only the first successful roll
-# of Common, first Uncommon, first Rare, etc. receives it.
+# First Edition is per character: only the first successful roll of each
+# character receives it. Later copies, even in another rarity, do not.
 first_edition_enabled = true
 achievement_rewards_enabled = true
 

@@ -179,8 +179,8 @@ func initMudaeSchema() error {
 		`CREATE INDEX IF NOT EXISTS idx_mudae_collectibles_state ON MUDAE_COLLECTIBLES(STATE)`,
 		`CREATE INDEX IF NOT EXISTS idx_mudae_collectibles_first ON MUDAE_COLLECTIBLES(FIRST_EDITION)`,
 
-		`CREATE TABLE IF NOT EXISTS MUDAE_FIRST_EDITIONS(
-			RARITY_ID      INTEGER PRIMARY KEY,
+		`CREATE TABLE IF NOT EXISTS MUDAE_FIRST_EDITIONS_CHAR(
+			CHAR_ID        INTEGER PRIMARY KEY,
 			COLLECTIBLE_ID INTEGER NOT NULL DEFAULT 0,
 			USERNAME       TEXT    NOT NULL DEFAULT '',
 			CREATED_AT     INTEGER NOT NULL DEFAULT 0
@@ -403,12 +403,12 @@ func initMudaeSchema() error {
 }
 
 // mudaeMigrateFirstEditions upgrades databases created before First Edition
-// became a global per-rarity claim. When the claim table is empty, it keeps the
-// earliest rolled collectible for each rarity and clears every other legacy FE
-// flag. Once claims exist this is a no-op.
+// became a per-character claim. When the claim table is empty, it keeps the
+// earliest rolled collectible for each character and clears every other legacy
+// FE flag. Once claims exist this is a no-op.
 func mudaeMigrateFirstEditions() error {
 	var claims int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_FIRST_EDITIONS`).Scan(&claims); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM MUDAE_FIRST_EDITIONS_CHAR`).Scan(&claims); err != nil {
 		return err
 	}
 	if claims > 0 {
@@ -426,14 +426,14 @@ func mudaeMigrateFirstEditions() error {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS
-		(RARITY_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
-		SELECT c.RARITY_ID, c.ID, c.OWNER, c.ACQUIRED_AT
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS_CHAR
+		(CHAR_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
+		SELECT c.CHAR_ID, c.ID, c.OWNER, c.ACQUIRED_AT
 		FROM MUDAE_COLLECTIBLES c
 		WHERE c.ISSUANCE_TYPE = 'roll'
 		  AND c.ID = (
 			SELECT c2.ID FROM MUDAE_COLLECTIBLES c2
-			WHERE c2.RARITY_ID = c.RARITY_ID AND c2.ISSUANCE_TYPE = 'roll'
+			WHERE c2.CHAR_ID = c.CHAR_ID AND c2.ISSUANCE_TYPE = 'roll'
 			ORDER BY c2.ACQUIRED_AT ASC, c2.ID ASC
 			LIMIT 1
 		  )`); err != nil {
@@ -443,7 +443,7 @@ func mudaeMigrateFirstEditions() error {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE MUDAE_COLLECTIBLES SET FIRST_EDITION = 1
-		WHERE ID IN (SELECT COLLECTIBLE_ID FROM MUDAE_FIRST_EDITIONS)`); err != nil {
+		WHERE ID IN (SELECT COLLECTIBLE_ID FROM MUDAE_FIRST_EDITIONS_CHAR)`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1072,9 +1072,9 @@ func mudaeRoll(username, pebbleIPID string, characterID, rarityID int, points, m
 			return res, err
 		}
 		if firstEditionEnabled {
-			claim, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS
-				(RARITY_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
-				VALUES(?, ?, ?, ?)`, rarityID, res.CollectibleID, username, now)
+			claim, err := tx.Exec(`INSERT OR IGNORE INTO MUDAE_FIRST_EDITIONS_CHAR
+				(CHAR_ID, COLLECTIBLE_ID, USERNAME, CREATED_AT)
+				VALUES(?, ?, ?, ?)`, characterID, res.CollectibleID, username, now)
 			if err != nil {
 				return res, err
 			}
