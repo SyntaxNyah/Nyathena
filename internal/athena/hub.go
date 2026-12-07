@@ -497,22 +497,16 @@ func removeHubLocked(h *Hub) {
 }
 
 // hubClaimBlockedReason returns why a may not be turned into a hub, or "".
-// Protected rooms are the server operator's safe spaces: a punishment-safe
-// (antipunish) area, an area that disallows CMs, or an admin-locked area must
-// never be claimable by a player, because claiming grants GM control over the
-// room. This is checked in createHub so no command path can bypass it.
+// The only hub-claim protection is the area's CM rule: a room users cannot /cm
+// in (allow_cms = false / /allowcms false) cannot become a hub either.
+// Punishment-safe (antipunish) and admin-locked rooms are claimable when they
+// allow CMs; they are not treated as protected for hub purposes.
 func hubClaimBlockedReason(a *area.Area) string {
 	if a == nil {
 		return "You are not in an area."
 	}
-	if a.PunishmentSafe() {
-		return "This area is punishment-safe (protected) and cannot become a hub. Use /gm new [name] to create your own room."
-	}
 	if !a.CMsAllowed() {
 		return "This area does not allow CMs and cannot become a hub. Use /gm new [name] to create your own room."
-	}
-	if a.AdminLocked() {
-		return "This area is admin-locked and cannot become a hub."
 	}
 	return ""
 }

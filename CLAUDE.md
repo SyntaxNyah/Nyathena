@@ -1408,11 +1408,11 @@ same in `pktAM` → `Client.handleHubListClick`:
 creates a personal ephemeral root (`createPersonalHub`), and `/gm <uids>`/`/gm *`
 nominates GMs already inside the hub; `/ungm` demotes (self allowed). GM
 identities are IPIDs; a player may GM only one hub (anti-hoarding, moderators
-exempt). `createHub` refuses protected rooms via `hubClaimBlockedReason`:
-punishment-safe (`antipunish` / `/punishmentsafe true`),
-`allow_cms = false` / `/allowcms false`, and admin-locked areas cannot become
-hubs, so the operator's safe spaces stay unclaimable (including by moderators);
-those refusals point players at `/gm new`. On leaving a hub
+exempt). `createHub` refuses only rooms that disallow CMs via
+`hubClaimBlockedReason` (`allow_cms = false` / `/allowcms false`); punishment-safe
+(`antipunish` / `/punishmentsafe true`) and admin-locked rooms are claimable when
+they allow CMs, so they are not treated as protected for hub purposes. The
+refusal points players at `/gm new`. On leaving a hub
 or disconnecting (`JoinArea` → `onClientAreaChanged`, and `clientCleanup`),
 `hubHandleClientDeparted` removes the identity when no client of that IPID
 remains inside; when that was the last GM, `scheduleHubCollapse` starts a

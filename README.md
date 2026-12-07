@@ -235,10 +235,10 @@ prints the GM-controller guide):
   outside a hub. Music URLs in a loaded code are re-checked against `cdns.txt`.
 - **Anti-hoarding:** one identity (IPID) may be GM of only one hub at a time;
   moderators are exempt.
-- **Protected areas cannot be claimed:** `/gm` refuses a punishment-safe
-  (`antipunish` / `/punishmentsafe true`) room, an area with `allow_cms = false`
-  (or `/allowcms false`), and an admin-locked room. Safe spaces therefore stay
-  unclaimable, even by moderators.
+- **Only no-CM rooms are protected from `/gm`:** a room users cannot `/cm` in
+  (`allow_cms = false` / `/allowcms false`) cannot become a hub. Punishment-safe
+  (`antipunish` / `/punishmentsafe true`) and admin-locked rooms are claimable
+  when they allow CMs; `/gm new [name]` remains the fallback for no-CM rooms.
 - The lobby (area 0) cannot be claimed unless `hub_allow_lobby_claim = true`.
 
 Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,

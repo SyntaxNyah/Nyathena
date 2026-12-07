@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/MangosArentLiterature/Athena/internal/area"
+	"github.com/MangosArentLiterature/Athena/internal/permissions"
 	"github.com/MangosArentLiterature/Athena/internal/settings"
 )
 
@@ -328,7 +329,7 @@ func TestHubExportImportRoundTrip(t *testing.T) {
 	}
 }
 
-func TestProtectedAreasCannotBeClaimed(t *testing.T) {
+func TestOnlyNoCMAreasCannotBeClaimed(t *testing.T) {
 	newTestClients(t)
 
 	origCfg := config
@@ -344,39 +345,49 @@ func TestProtectedAreasCannotBeClaimed(t *testing.T) {
 	resetHubRegistry()
 
 	lobby := area.NewArea(area.AreaData{Name: "Lobby"}, 2, 10, area.EviCMs)
-	protected := area.NewArea(area.AreaData{Name: "Safe Room"}, 2, 10, area.EviCMs)
+	safe := area.NewArea(area.AreaData{Name: "Safe Room", Allow_cms: true}, 2, 10, area.EviCMs)
+	locked := area.NewArea(area.AreaData{Name: "Locked Room", Allow_cms: true}, 2, 10, area.EviCMs)
 	noCMs := area.NewArea(area.AreaData{Name: "No CM Room"}, 2, 10, area.EviCMs)
-	adminLocked := area.NewArea(area.AreaData{Name: "Locked Room"}, 2, 10, area.EviCMs)
-	setAreaList([]*area.Area{lobby, protected, noCMs, adminLocked})
-	protected.SetPunishmentSafe(true)
-	noCMs.SetCMsAllowed(false)
-	adminLocked.SetAdminLocked(true)
+	setAreaList([]*area.Area{lobby, safe, locked, noCMs})
+	safe.SetPunishmentSafe(true)
+	locked.SetAdminLocked(true)
 
 	conn := &captureConn{}
-	gm := &Client{conn: conn, uid: 1, ipid: "gm-ip", area: protected, char: -1}
+	// A moderator so anti-hoarding does not block the second claim.
+	gm := &Client{conn: conn, uid: 1, ipid: "gm-ip", area: safe, char: -1, perms: permissions.PermissionField["ADMIN"]}
 	clients.AddClient(gm)
 	clients.RegisterUID(gm)
 
+	// A punishment-safe room is not protected from /gm.
 	cmdGM(gm, nil, "")
-	if hubForArea(protected) != nil {
-		t.Fatal("a punishment-safe area became a hub")
+	h := hubForArea(safe)
+	if h == nil {
+		t.Fatalf("punishment-safe area did not become a hub; got %q", conn.String())
 	}
-	if !strings.Contains(conn.String(), "protected") {
-		t.Fatalf("expected a protected-area refusal; got %q", conn.String())
+	if strings.Contains(conn.String(), "punishment-safe") {
+		t.Fatalf("punishment-safe area was refused: %q", conn.String())
 	}
+	collapseHub(h, "test")
 
+	// An admin-locked room that allows CMs is not protected either.
+	conn.buf.Reset()
+	gm.SetArea(locked)
+	cmdGM(gm, nil, "")
+	h = hubForArea(locked)
+	if h == nil {
+		t.Fatalf("admin-locked area did not become a hub; got %q", conn.String())
+	}
+	collapseHub(h, "test")
+
+	// Only the CM rule blocks a claim.
 	conn.buf.Reset()
 	gm.SetArea(noCMs)
 	cmdGM(gm, nil, "")
 	if hubForArea(noCMs) != nil {
 		t.Fatal("an area that disallows CMs became a hub")
 	}
-
-	conn.buf.Reset()
-	gm.SetArea(adminLocked)
-	cmdGM(gm, nil, "")
-	if hubForArea(adminLocked) != nil {
-		t.Fatal("an admin-locked area became a hub")
+	if !strings.Contains(conn.String(), "does not allow CMs") {
+		t.Fatalf("expected the no-CM refusal; got %q", conn.String())
 	}
 }
 
