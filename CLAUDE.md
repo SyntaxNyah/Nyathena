@@ -1355,8 +1355,9 @@ personal room anywhere and be moved into it (this is the escape hatch when the
 current area is protected). The GM adds rooms with `/hub area add <name>`; added
 rooms are created with `area.NewAreaWithVoiceDefault` (inheriting the root's
 background, iniswap and no-interrupt settings) and appended to the live area
-list. Added rooms are never persisted; when the last GM leaves/disconnects the
-hub collapses and they are deleted. A `/gm new` root is marked
+list. Added rooms are never persisted; when the last GM disconnects (or is
+demoted) the hub collapses and they are deleted. Walking to another room does
+not count as leaving. A `/gm new` root is marked
 `rootEphemeral`: it is deleted with the hub too, so empty GM-less hubs simply
 stop existing. `hub_max_hubs` defaults to 50 and the disconnect grace period
 (`hub_gm_grace_seconds`) defaults to 600 seconds (10 minutes).
@@ -1407,29 +1408,43 @@ same in `pktAM` → `Client.handleHubListClick`:
 **GM lifecycle.** `/gm` claims an unclaimed area (`createHub`), `/gm new [name]`
 creates a personal ephemeral root (`createPersonalHub`), and `/gm <uids>`/`/gm *`
 nominates GMs already inside the hub; `/ungm` demotes (self allowed). GM
-identities are IPIDs; a player may GM only one hub (anti-hoarding, moderators
-exempt). `createHub` refuses a claim for two reasons via
+identities are IPIDs and **one IPID may own only one hub, moderators included**
+(`hubSelfAlreadyGM`). `createHub` and `createPersonalHub` enforce it: a GM cannot
+hop between rooms claiming more hubs, and every mini-area added to their hub is
+part of it, so `clientIsHubGM` already covers them without another `/gm`.
+`createHub` refuses a claim for two reasons via
 `hubClaimBlockedReason`: a room that disallows CMs (`allow_cms = false` /
 `/allowcms false`) cannot become a hub, and a room that already has a CM belongs
 to that CM — only a client holding that room's CM status may claim it. A visitor
 cannot walk in and take a CM's room. Punishment-safe (`antipunish` /
 `/punishmentsafe true`) and admin-locked rooms are claimable when they allow
 CMs, so they are not treated as protected for hub purposes. Both refusals point
-players at `/gm new`. On leaving a hub
-or disconnecting (`JoinArea` → `onClientAreaChanged`, and `clientCleanup`),
-`hubHandleClientDeparted` removes the identity when no client of that IPID
-remains inside; when that was the last GM, `scheduleHubCollapse` starts a
-`hub_gm_grace_seconds` timer (default 600s, 0 = immediate) with a warning, and
-`collapseHub` moves occupants out, removes the registry entry, deletes the added
-rooms (and the root too when it is ephemeral), republishes everything (including
-a fresh `FM` for former members) and logs an audit line. A personal root's
-in-memory log is copied into the fallback area on collapse so deleting the room
-cannot destroy the evidence. `/hub close confirm` is the manual equivalent and
-`/hub transfer` hands ownership over. Hubs are intentionally in-memory only.
-Because GM and CM are the same authority inside a hub, claiming or being
-nominated adds the client as a CM of the room they are standing in (root CM on
-claim); `HasCMPermission` already treats a hub GM as a CM everywhere else in the
-hub.
+players at `/gm new`.
+
+**Leaving a hub does not free it.** `onClientAreaChanged` only refreshes the
+music/browse state when a GM walks to another room; GM ownership persists while
+any client of that IPID is online. `hubHandleClientDisconnected` (from
+`clientCleanup`) removes the identity only when no other client of that IPID is
+online anywhere, using `removeHubGM`, which also deletes that IPID's clients'
+CM entries from every hub room so a demoted GM cannot keep using `/cm`. When
+that was the last GM, `scheduleHubCollapse` starts a `hub_gm_grace_seconds` timer
+(default 600s, 0 = immediate) with a warning, and `collapseHub` moves occupants
+out, removes the registry entry, deletes the added rooms (and the root too when
+it is ephemeral), republishes everything (including a fresh `FM` for former
+members) and logs an audit line. A personal root's in-memory log is copied into
+the fallback area on collapse so deleting the room cannot destroy the evidence.
+
+**Demotion.** `/ungm` with no arguments steps down from the hub the caller is
+standing in, or from the hub they own if they walked out. With arguments, a GM
+can demote co-GMs of their current hub; a **moderator can demote any GM by UID
+from anywhere**, using `/ungm <uid>` or the `/hub demote <uid>` alias, without
+being inside (or even a member of) the hub. Remote moderator demotion searches
+every hub for that IPID and removes each match. `/hub close confirm` is the
+manual equivalent and `/hub transfer` hands ownership over; the target must not
+already own another hub. Hubs are intentionally in-memory only. Because GM and
+CM are the same authority inside a hub, claiming or being nominated adds the
+client as a CM of the room they are standing in (root CM on claim);
+`HasCMPermission` already treats a hub GM as a CM everywhere else in the hub.
 
 **Punishment-free hubs.** `punishmentSafeArea(a)` (`punishment_kill_switch.go`)
 now returns true for any area owned by a live hub, so every existing

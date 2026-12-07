@@ -329,6 +329,200 @@ func TestHubExportImportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestOneHubPerIPIDAndGMInMiniAreas(t *testing.T) {
+	gm, _, gmConn, _, _, root, extra := hubTestSetup(t)
+
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	if h == nil {
+		t.Fatal("initial /gm did not create a hub")
+	}
+	cmdHubArea(gm, []string{"add", "Mini Room"})
+	var mini *area.Area
+	for _, a := range h.Areas() {
+		if a.Name() == "Mini Room" {
+			mini = a
+		}
+	}
+	if mini == nil {
+		t.Fatal("mini area missing")
+	}
+
+	// The same IPID cannot claim a second hub in another area. Walking out of
+	// the hub must NOT drop the GM role (that was the /gm-new bombing bug).
+	extra.SetCMsAllowed(true)
+	if !gm.ChangeArea(extra) {
+		t.Fatal("GM could not leave the hub for the extra area")
+	}
+	if !h.isGM(gm.Ipid()) {
+		t.Fatal("leaving the hub dropped GM ownership")
+	}
+
+	// The screenshot bug: walking out and running /gm new must not mint a second
+	// personal hub for the same IPID.
+	gmConn.buf.Reset()
+	cmdGM(gm, []string{"new", "Second Room"}, "")
+	if len(hubListSnapshot()) != 1 {
+		t.Fatalf(" /gm new after leaving created another hub; got %d", len(hubListSnapshot()))
+	}
+	for _, other := range hubListSnapshot() {
+		for _, a := range other.Areas() {
+			if a.Name() == "Second Room" {
+				t.Fatal("/gm new created a second personal room for the same IPID")
+			}
+		}
+	}
+	if !strings.Contains(gmConn.String(), "already a GM") {
+		t.Fatalf("expected the one-hub refusal from /gm new; got %q", gmConn.String())
+	}
+
+	gmConn.buf.Reset()
+	cmdGM(gm, nil, "")
+	if hubForArea(extra) != nil {
+		t.Fatal("the same IPID claimed a second hub in another area")
+	}
+	if len(hubListSnapshot()) != 1 {
+		t.Fatalf("expected exactly one hub, got %d", len(hubListSnapshot()))
+	}
+	if !strings.Contains(gmConn.String(), "already a GM") {
+		t.Fatalf("expected the one-hub-per-IPID refusal; got %q", gmConn.String())
+	}
+
+	// Inside their own hub's mini-area they are already GM: /gm reports the hub
+	// rather than creating another one.
+	if !gm.ChangeArea(mini) {
+		t.Fatal("GM could not return to their mini-area")
+	}
+	gmConn.buf.Reset()
+	cmdGM(gm, nil, "")
+	if len(hubListSnapshot()) != 1 {
+		t.Fatalf("a /gm in a mini-area created a second hub; got %d", len(hubListSnapshot()))
+	}
+	if !clientIsHubGM(gm) {
+		t.Fatal("GM status does not extend to the mini-area")
+	}
+	if !gm.HasCMPermission() {
+		t.Fatal("a hub GM should have CM authority inside the mini-area")
+	}
+	if !strings.Contains(gmConn.String(), "already a GM") {
+		t.Fatalf("expected the already-GM report in the mini-area; got %q", gmConn.String())
+	}
+
+	// All clients sharing the IPID are GM; none of them can claim a new hub.
+	alt := &Client{conn: &captureConn{}, uid: 3, ipid: gm.Ipid(), area: mini, char: -1}
+	clients.AddClient(alt)
+	clients.RegisterUID(alt)
+	if !clientIsHubGM(alt) {
+		t.Fatal("a second client of the same IPID is not GM of the shared hub")
+	}
+	cmdGM(alt, nil, "")
+	if len(hubListSnapshot()) != 1 {
+		t.Fatalf("a second client of the same IPID claimed another hub; got %d", len(hubListSnapshot()))
+	}
+
+	// Disconnecting one client while another shares the IPID keeps the GM role.
+	config.GMGraceSeconds = 3600 // keep a collapse timer from firing during the test
+	hubHandleClientDisconnected(gm)
+	if !h.isGM(gm.Ipid()) {
+		t.Fatal("disconnecting one shared-IPID client dropped GM ownership")
+	}
+
+	// With no client of that IPID left online, the GM role is released and the
+	// collapse countdown starts.
+	clients.RemoveClient(alt)
+	hubHandleClientDisconnected(gm)
+	if h.isGM(gm.Ipid()) {
+		t.Fatal("GM ownership survived the last client of the IPID disconnecting")
+	}
+	if h.GMCount() != 0 {
+		t.Fatalf("hub still has %d GMs after the IPID went offline", h.GMCount())
+	}
+}
+
+func TestGMCanStepDownAfterLeavingHub(t *testing.T) {
+	gm, _, gmConn, _, _, root, extra := hubTestSetup(t)
+	config.GMGraceSeconds = 3600 // keep the abandoned hub around during the test
+
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	if h == nil {
+		t.Fatal("initial /gm did not create a hub")
+	}
+	extra.SetCMsAllowed(true)
+	if !gm.ChangeArea(extra) {
+		t.Fatal("GM could not leave the hub")
+	}
+
+	gmConn.buf.Reset()
+	cmdUngm(gm, nil, "")
+	if h.isGM(gm.Ipid()) {
+		t.Fatal("/ungm from outside the hub did not release GM ownership")
+	}
+
+	// Once explicitly released, the same IPID can claim a different hub.
+	cmdGM(gm, nil, "")
+	if hubForArea(extra) == nil {
+		t.Fatal("GM could not claim a new hub after stepping down")
+	}
+}
+
+func TestModeratorAlsoLimitedToOneHub(t *testing.T) {
+	gm, _, gmConn, _, _, root, extra := hubTestSetup(t)
+	gm.SetPerms(permissions.PermissionField["BAN"])
+
+	cmdGM(gm, nil, "")
+	if hubForArea(root) == nil {
+		t.Fatal("moderator could not claim the first hub")
+	}
+
+	extra.SetCMsAllowed(true)
+	if !gm.ChangeArea(extra) {
+		t.Fatal("moderator could not move to the extra area")
+	}
+	gmConn.buf.Reset()
+	cmdGM(gm, nil, "")
+	if hubForArea(extra) != nil {
+		t.Fatal("a moderator claimed a second hub")
+	}
+	if !strings.Contains(gmConn.String(), "already a GM") {
+		t.Fatalf("expected the one-hub refusal for a moderator; got %q", gmConn.String())
+	}
+}
+
+func TestModeratorCanDemoteGMRemotely(t *testing.T) {
+	gm, mod, _, modConn, lobby, root, _ := hubTestSetup(t)
+	config.GMGraceSeconds = 3600 // keep the pending collapse from firing mid-test
+
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	if h == nil || !h.isGM(gm.Ipid()) {
+		t.Fatal("setup failed: GM did not claim the hub")
+	}
+	if !root.HasCM(gm.Uid()) {
+		t.Fatal("claiming a hub should have made the GM a CM of the root")
+	}
+
+	// The moderator is in the lobby, not the hub, and demotes by UID via the
+	// /hub demote alias.
+	mod.SetPerms(permissions.PermissionField["BAN"])
+	mod.SetArea(lobby)
+	modConn.buf.Reset()
+	cmdHub(mod, []string{"demote", "1"}, "")
+
+	if h.isGM(gm.Ipid()) {
+		t.Fatal("remote /hub demote did not remove the GM")
+	}
+	if h.GMCount() != 0 {
+		t.Fatalf("hub still has %d GMs after demotion", h.GMCount())
+	}
+	if root.HasCM(gm.Uid()) {
+		t.Fatal("demoted GM kept their CM rights in the hub root")
+	}
+	if !strings.Contains(modConn.String(), "Demoted 1 GM(s).") {
+		t.Fatalf("expected a demotion confirmation; got %q", modConn.String())
+	}
+}
+
 func TestGMRefusedWhenAreaHasCM(t *testing.T) {
 	newTestClients(t)
 
@@ -532,5 +726,3 @@ func TestHubCommandsAreInOwnHelpCategory(t *testing.T) {
 		t.Fatalf("/help gm did not render the GM guide: %q", gmConn.String())
 	}
 }
-
-

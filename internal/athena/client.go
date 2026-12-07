@@ -1358,13 +1358,11 @@ func (client *Client) clientCleanup() {
 		// released for reuse at the end of this function.
 		clearPairLinksOnDisconnect(client)
 
-		// A disconnecting GM drops out of their hub, which may start the
-		// last-GM collapse countdown. Runs while the client is still in its
-		// area so the identity and the hub are both resolvable.
+		// A disconnecting GM releases their hub only when no other client of
+		// that IPID is still online; the collapse countdown then starts. Simply
+		// walking out of the hub does not release it.
 		if hubEnabled() {
-			if h := hubForArea(client.Area()); h != nil {
-				hubHandleClientDeparted(client, h)
-			}
+			hubHandleClientDisconnected(client)
 		}
 
 		leaveVoiceForClient(client)

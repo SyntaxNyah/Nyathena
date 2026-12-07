@@ -17,8 +17,8 @@
 // of a hub. The GM expands it with /hub area add <name>; every added room is
 // owned by the same GM (see Client.HasCMPermission) and is punishment-free for
 // as long as the hub exists. Hubs are deliberately ephemeral: there is no
-// persistence, and when the last GM leaves or disconnects the hub collapses and
-// its added rooms are deleted (see collapseHub).
+// persistence, and when no GM remains (disconnect, demotion, or step-down) the
+// hub collapses and its added rooms are deleted (see collapseHub).
 //
 // Hot-path rules, matching the rest of this codebase:
 //   - area→hub lookups are a single atomic load of an immutable map snapshot,
@@ -50,7 +50,6 @@ import (
 	aolib "github.com/AO-Underground/aolib/go/v2"
 	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/logger"
-	"github.com/MangosArentLiterature/Athena/internal/permissions"
 	"github.com/MangosArentLiterature/Athena/internal/sliceutil"
 )
 
@@ -66,23 +65,23 @@ const (
 // Hub is one player-run cluster of rooms. All mutable fields are guarded by mu;
 // gmsPtr and musicView are immutable snapshots published for the hot paths.
 type Hub struct {
-	mu           sync.Mutex
-	id           int
-	name         string
-	description  string
-	root         *area.Area
-	areas        []*area.Area // root first, then created rooms in creation order
-	gms          map[string]struct{}
-	gmsPtr       atomic.Pointer[map[string]struct{}]
-	music        []string
-	replaceMusic bool
-	musicView    atomic.Pointer[[]string]
-	hideCounts   bool
+	mu            sync.Mutex
+	id            int
+	name          string
+	description   string
+	root          *area.Area
+	areas         []*area.Area // root first, then created rooms in creation order
+	gms           map[string]struct{}
+	gmsPtr        atomic.Pointer[map[string]struct{}]
+	music         []string
+	replaceMusic  bool
+	musicView     atomic.Pointer[[]string]
+	hideCounts    bool
 	rootEphemeral bool // true for /gm new personal rooms: collapse deletes the root too
-	createdAt    time.Time
-	collapseAt   time.Time
-	collapseGen  uint64
-	collapseTmr  *time.Timer
+	createdAt     time.Time
+	collapseAt    time.Time
+	collapseGen   uint64
+	collapseTmr   *time.Timer
 }
 
 var (
@@ -318,6 +317,26 @@ func (h *Hub) removeGM(ipid string) bool {
 	return exists
 }
 
+// removeHubGM revokes GM from ipid and strips the CM rights that went with it
+// from every room in the hub, so a demoted GM cannot keep controlling rooms
+// through /cm. Every connected client sharing that IPID loses those CM entries.
+// Returns true when the identity was a GM.
+func removeHubGM(h *Hub, ipid string) bool {
+	if h == nil || ipid == "" || !h.removeGM(ipid) {
+		return false
+	}
+	rooms := h.Areas()
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 || c.Ipid() != ipid {
+			return
+		}
+		for _, a := range rooms {
+			a.RemoveCM(c.Uid())
+		}
+	})
+	return true
+}
+
 // GMNames resolves the hub's GM identities to display names by finding any
 // connected client of that IPID, preferring one inside the hub.
 func (h *Hub) GMNames() []string {
@@ -531,6 +550,13 @@ func createHub(c *Client, root *area.Area) (*Hub, string) {
 	if reason := hubClaimBlockedReason(root, c); reason != "" {
 		return nil, reason
 	}
+	// One hub per IPID: a GM cannot hop from room to room claiming more hubs.
+	// Every mini-area added inside their hub is part of the same hub, so they
+	// remain GM there without needing (or being able) to /gm again. This applies
+	// to moderators too; they can /ungm (from anywhere) to free themselves.
+	if other := hubSelfAlreadyGM(c.Ipid(), nil); other != nil {
+		return nil, fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name())
+	}
 	maxHubs := 50
 	if config != nil && config.MaxHubs > 0 {
 		maxHubs = config.MaxHubs
@@ -613,7 +639,7 @@ func personalHubRoomName(c *Client, requested string) (string, string) {
 
 // createPersonalHub creates a brand-new room and makes it a personal hub owned
 // by c, then moves c into it. The root is ephemeral: it is deleted with the hub
-// when the last GM leaves, so empty personal hubs simply stop existing.
+// when no GM remains, so empty personal hubs simply stop existing.
 func createPersonalHub(c *Client, requested, bg, doc, description string) (*Hub, *area.Area, string) {
 	if !hubEnabled() {
 		return nil, nil, "Hubs are disabled on this server."
@@ -624,10 +650,8 @@ func createPersonalHub(c *Client, requested, bg, doc, description string) (*Hub,
 	areaTopologyMu.Lock()
 	defer areaTopologyMu.Unlock()
 
-	if !permissions.IsModerator(c.Perms()) {
-		if other := hubSelfAlreadyGM(c.Ipid(), nil); other != nil {
-			return nil, nil, fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name())
-		}
+	if other := hubSelfAlreadyGM(c.Ipid(), nil); other != nil {
+		return nil, nil, fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name())
 	}
 	name, reason := personalHubRoomName(c, requested)
 	if reason != "" {
@@ -710,7 +734,6 @@ func createPersonalHub(c *Client, requested, bg, doc, description string) (*Hub,
 	}
 	return h, root, ""
 }
-
 
 // createHubSubArea adds a room to h. Returns the new area and an error string.
 func createHubSubArea(h *Hub, name string) (*area.Area, string) {
@@ -1022,7 +1045,6 @@ func collapseHub(h *Hub, reason string) {
 	logger.WriteAudit(fmt.Sprintf("HUB | collapsed hub '%s' (id %d): %s", h.Name(), h.ID(), reason))
 }
 
-
 // republishAreaTopologyLocked rebuilds everything derived from the area list
 // after a room was added or removed: the name string pktAM matches against, the
 // SM handshake cache, every client's FA list, and the four ARUP columns.
@@ -1302,9 +1324,10 @@ func (c *Client) onClientAreaChanged(oldArea, newArea *area.Area) {
 	oldHub := hubForArea(oldArea)
 	newHub := hubForArea(newArea)
 	if oldHub != newHub {
-		if oldHub != nil {
-			hubHandleClientDeparted(c, oldHub)
-		}
+		// Leaving a hub's rooms does NOT drop GM ownership: the hub is theirs
+		// while they are connected, so they cannot claim another hub elsewhere
+		// and their mini-areas stay protected. Only a disconnect (handled in
+		// clientCleanup) releases it.
 		c.SetHubBrowseHubID(0)
 		refreshClientMusic(c)
 	} else if newHub != nil && newHub.hasMusic() {
@@ -1315,31 +1338,36 @@ func (c *Client) onClientAreaChanged(oldArea, newArea *area.Area) {
 	}
 }
 
-// hubHandleClientDeparted removes c's GM status from h when the identity no
-// longer has any client inside the hub, and arms the collapse timer when that
-// was the last GM.
-func hubHandleClientDeparted(c *Client, h *Hub) {
-	if !h.isGM(c.Ipid()) {
+// hubHandleClientDisconnected handles a GM actually leaving the server (not
+// merely walking to another area). GM ownership persists while the identity is
+// connected, so a GM can leave their hub and come back without losing it; only
+// when no client of that IPID remains online is the GM removed and the collapse
+// countdown started. Mini-areas are part of the same hub, so this never frees
+// them for someone else to claim while the GM is around.
+func hubHandleClientDisconnected(c *Client) {
+	if c == nil || c.Ipid() == "" {
 		return
 	}
-	stillInside := false
+	stillOnline := false
 	clients.ForEach(func(other *Client) {
-		if other == c || other.Uid() == -1 {
-			return
-		}
-		if other.Ipid() == c.Ipid() && hubForArea(other.Area()) == h {
-			stillInside = true
+		if other != c && other.Uid() != -1 && other.Ipid() == c.Ipid() {
+			stillOnline = true
 		}
 	})
-	if stillInside {
+	if stillOnline {
 		return
 	}
-	if h.removeGM(c.Ipid()) {
-		hubBroadcast(h, fmt.Sprintf("🏨 %s is no longer a GM of this hub.", oocDisplayName(c)))
-		logger.WriteAudit(fmt.Sprintf("HUB | %s removed from hub '%s' (id %d): left the hub", oocDisplayName(c), h.Name(), h.ID()))
-		sendCMArup()
-		if h.GMCount() == 0 {
-			scheduleHubCollapse(h)
+	for _, h := range hubListSnapshot() {
+		if !h.isGM(c.Ipid()) {
+			continue
+		}
+		if removeHubGM(h, c.Ipid()) {
+			hubBroadcast(h, fmt.Sprintf("🏨 %s is no longer a GM of this hub.", oocDisplayName(c)))
+			logger.WriteAudit(fmt.Sprintf("HUB | %s removed from hub '%s' (id %d): disconnected", oocDisplayName(c), h.Name(), h.ID()))
+			sendCMArup()
+			if h.GMCount() == 0 {
+				scheduleHubCollapse(h)
+			}
 		}
 	}
 }
@@ -1383,7 +1411,6 @@ func logTargetArea(a *area.Area) *area.Area {
 	}
 	return a
 }
-
 
 // Hub export/import: a compact, copyable representation of a hub's layout.
 // The server never writes these codes to disk -- /hub save prints one for the
@@ -1625,10 +1652,3 @@ func (h *Hub) setName(s string) {
 	h.name = s
 	h.mu.Unlock()
 }
-
-
-
-
-
-
-

@@ -30,9 +30,9 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
 )
 
-const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|save|load <code>|close confirm]\n/hub save prints a copyable code for this hub; nothing is stored on the server. /hub load <code> restores one."
+const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|demote <uid>|save|load <code>|close confirm]\n/hub save prints a copyable code for this hub; nothing is stored on the server. /hub load <code> restores one. Moderators can /hub demote <uid> from anywhere."
 
-const gmUsage = "Usage: /gm [uid1],[uid2]... | /gm * | /gm list | /gm new [name]\nRun /gm with no arguments in an area to turn it into a hub. /gm new creates your own personal hub room anywhere (useful when the area you are in is protected)."
+const gmUsage = "Usage: /gm [uid1],[uid2]... | /gm * | /gm list | /gm new [name]\nRun /gm with no arguments in an area to turn it into a hub. /gm new creates your own personal hub room anywhere (useful when the area you are in is protected). One IPID can own only one hub at a time; mini-areas added inside it are part of it."
 
 // requireHub returns the hub the caller is standing in, or reports why there is
 // none.
@@ -117,7 +117,7 @@ func cmdGM(client *Client, args []string, usage string) {
 			client.SendServerMessage(errMsg)
 			return
 		}
-		hubBroadcast(newHub, fmt.Sprintf("🏨 %s created this personal hub. It is punishment-free and will be deleted when its last GM leaves.", oocDisplayName(client)))
+		hubBroadcast(newHub, fmt.Sprintf("🏨 %s created this personal hub. It is punishment-free and will be deleted when the hub has no GM left.", oocDisplayName(client)))
 		sendCMArup()
 		if errMsg != "" {
 			client.SendServerMessage(errMsg)
@@ -150,11 +150,9 @@ func cmdGM(client *Client, args []string, usage string) {
 			client.SendServerMessage("The lobby (area 0) cannot become a hub. Pick another room, or use /gm new [name] to create your own.")
 			return
 		}
-		if !permissions.IsModerator(client.Perms()) {
-			if other := hubSelfAlreadyGM(client.Ipid(), nil); other != nil {
-				client.SendServerMessage(fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name()))
-				return
-			}
+		if other := hubSelfAlreadyGM(client.Ipid(), nil); other != nil {
+			client.SendServerMessage(fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name()))
+			return
 		}
 		newHub, errMsg := createHub(client, a)
 		if errMsg != "" {
@@ -210,11 +208,9 @@ func cmdGM(client *Client, args []string, usage string) {
 		if h.isGM(c.Ipid()) {
 			continue
 		}
-		if !permissions.IsModerator(c.Perms()) {
-			if other := hubSelfAlreadyGM(c.Ipid(), h); other != nil {
-				client.SendServerMessage(fmt.Sprintf("[%v] is already a GM of hub %q.", c.Uid(), other.Name()))
-				continue
-			}
+		if other := hubSelfAlreadyGM(c.Ipid(), h); other != nil {
+			client.SendServerMessage(fmt.Sprintf("[%v] is already a GM of hub %q.", c.Uid(), other.Name()))
+			continue
 		}
 		if h.addGM(c.Ipid()) {
 			if c.Area() != nil {
@@ -236,45 +232,112 @@ func cmdGM(client *Client, args []string, usage string) {
 	sendCMArup()
 }
 
-// cmdUngm handles /ungm: step down, or (GM/mod) demote other GMs.
+// cmdUngm handles /ungm: step down, or (GM/mod) demote other GMs. Moderators
+// can demote a GM from anywhere; everyone else must be standing in the hub they
+// manage. Demotion also strips the CM rights the hub handed out, so a demoted
+// GM cannot keep controlling the rooms through /cm.
 func cmdUngm(client *Client, args []string, usage string) {
 	if !hubEnabled() {
 		client.SendServerMessage("Hubs are disabled on this server.")
 		return
 	}
-	h := requireHub(client)
-	if h == nil {
-		return
-	}
-	targets := []*Client{client}
-	if len(args) > 0 {
-		if denyHubManage(client, h) {
+	isMod := permissions.IsModerator(client.Perms())
+
+	if len(args) == 0 {
+		// Prefer the hub the caller is standing in; otherwise release the hub
+		// they own even if they have walked out of it.
+		var owned []*Hub
+		if h := hubForArea(client.Area()); h != nil && h.isGM(client.Ipid()) {
+			owned = append(owned, h)
+		} else {
+			for _, h := range hubListSnapshot() {
+				if h.isGM(client.Ipid()) {
+					owned = append(owned, h)
+				}
+			}
+		}
+		if len(owned) == 0 {
+			client.SendServerMessage("You are not a GM of a hub.")
 			return
 		}
-		targets = getUidList(strings.Split(strings.Join(args, " "), ","))
+		for _, h := range owned {
+			if removeHubGM(h, client.Ipid()) {
+				client.SendServerMessage(fmt.Sprintf("You are no longer a GM of %q.", h.Name()))
+				hubBroadcast(h, fmt.Sprintf("🏨 %s stepped down as GM.", oocDisplayName(client)))
+				logger.WriteAudit(fmt.Sprintf("HUB | %s stepped down from hub '%s'", oocDisplayName(client), h.Name()))
+				if h.GMCount() == 0 {
+					scheduleHubCollapse(h)
+					client.SendServerMessage(fmt.Sprintf("%q has no GM left — it will collapse unless a GM returns (/gm).", h.Name()))
+				}
+			}
+		}
+		sendCMArup()
+		return
 	}
-	var count int
+
+	var scope *Hub
+	if !isMod {
+		scope = requireHub(client)
+		if scope == nil {
+			return
+		}
+		if denyHubManage(client, scope) {
+			return
+		}
+	}
+	targets := getUidList(strings.Split(strings.Join(args, " "), ","))
+	if len(targets) == 0 {
+		client.SendServerMessage("No matching GMs were found.")
+		return
+	}
+	affected := map[*Hub]int{}
+	seen := map[string]bool{}
+	var removed int
 	for _, c := range targets {
-		if !h.isGM(c.Ipid()) {
+		if seen[c.Ipid()] {
 			continue
 		}
-		if h.removeGM(c.Ipid()) {
-			count++
-			c.SendServerMessage("You are no longer a GM of this hub.")
+		seen[c.Ipid()] = true
+		var hubs []*Hub
+		if isMod {
+			for _, h := range hubListSnapshot() {
+				if h.isGM(c.Ipid()) {
+					hubs = append(hubs, h)
+				}
+			}
+			if len(hubs) == 0 {
+				client.SendServerMessage(fmt.Sprintf("[%v] is not a GM of any hub.", c.Uid()))
+				continue
+			}
+		} else if scope.isGM(c.Ipid()) {
+			hubs = append(hubs, scope)
+		} else {
+			client.SendServerMessage(fmt.Sprintf("[%v] is not a GM of this hub.", c.Uid()))
+			continue
+		}
+		for _, h := range hubs {
+			if removeHubGM(h, c.Ipid()) {
+				removed++
+				affected[h]++
+				c.SendServerMessage(fmt.Sprintf("You are no longer a GM of %q.", h.Name()))
+			}
 		}
 	}
-	if count == 0 {
+	if removed == 0 {
 		client.SendServerMessage("No matching GMs were removed.")
 		return
 	}
 	sendCMArup()
-	hubBroadcast(h, fmt.Sprintf("🏨 %v GM(s) left the hub.", count))
-	addToBuffer(client, "CMD", fmt.Sprintf("Removed %v GM(s) from the hub.", count), false)
-	logger.WriteAudit(fmt.Sprintf("HUB | %s removed %v GM(s) from hub '%s'", oocDisplayName(client), count, h.Name()))
-	if h.GMCount() == 0 {
-		scheduleHubCollapse(h)
-		client.SendServerMessage("This was the last GM — the hub will collapse unless a GM returns (/gm).")
+	for h, n := range affected {
+		hubBroadcast(h, fmt.Sprintf("🏨 %d GM(s) were demoted.", n))
+		logger.WriteAudit(fmt.Sprintf("HUB | %s demoted %d GM(s) in hub '%s'", oocDisplayName(client), n, h.Name()))
+		if h.GMCount() == 0 {
+			scheduleHubCollapse(h)
+			client.SendServerMessage(fmt.Sprintf("%q has no GM left — it will collapse unless a GM returns (/gm).", h.Name()))
+		}
 	}
+	client.SendServerMessage(fmt.Sprintf("Demoted %d GM(s).", removed))
+	addToBuffer(client, "CMD", fmt.Sprintf("Demoted %d GM(s).", removed), false)
 }
 
 // cmdHub is the /hub controller router.
@@ -316,6 +379,8 @@ func cmdHub(client *Client, args []string, usage string) {
 		cmdHubEject(client, rest)
 	case "transfer":
 		cmdHubTransfer(client, rest)
+	case "demote", "ungm":
+		cmdUngm(client, rest, usage)
 	case "save", "export":
 		hubSaveCode(client)
 	case "load", "import":
@@ -863,15 +928,13 @@ func cmdHubTransfer(client *Client, args []string) {
 		client.SendServerMessage("That player is already a GM of this hub.")
 		return
 	}
-	if !permissions.IsModerator(target.Perms()) {
-		if other := hubSelfAlreadyGM(target.Ipid(), h); other != nil {
-			client.SendServerMessage(fmt.Sprintf("That player is already a GM of hub %q.", other.Name()))
-			return
-		}
+	if other := hubSelfAlreadyGM(target.Ipid(), h); other != nil {
+		client.SendServerMessage(fmt.Sprintf("That player is already a GM of hub %q.", other.Name()))
+		return
 	}
 	h.addGM(target.Ipid())
 	if h.isGM(client.Ipid()) {
-		h.removeGM(client.Ipid())
+		removeHubGM(h, client.Ipid())
 		client.SendServerMessage("You are no longer a GM of this hub.")
 	}
 	target.SendServerMessage("You are now a GM of this hub.")
@@ -962,7 +1025,7 @@ func hubLoadCode(client *Client, args []string) {
 	}
 	client.SendServerMessage(summary)
 	if newlyCreated {
-		client.SendServerMessage("A personal hub room was created for it; it will be deleted when its last GM leaves.")
+		client.SendServerMessage("A personal hub room was created for it; it will be deleted when the hub has no GM left.")
 	}
 	addToBuffer(client, "CMD", "Loaded a hub configuration from a code.", false)
 	logger.WriteAudit(fmt.Sprintf("HUB | %s imported hub '%s' (id %d): %d created, %d updated", oocDisplayName(client), h.Name(), h.ID(), created, updated))
@@ -987,9 +1050,3 @@ func cmdHubClose(client *Client, args []string) {
 	addToBuffer(client, "CMD", fmt.Sprintf("Closed hub %q.", name), false)
 	logger.WriteAudit(fmt.Sprintf("HUB | %s closed hub '%s'", oocDisplayName(client), name))
 }
-
-
-
-
-
-

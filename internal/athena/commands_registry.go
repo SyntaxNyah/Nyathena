@@ -3656,8 +3656,8 @@ func initCommands() {
 		"ungm": {
 			handler:    cmdUngm,
 			minArgs:    0,
-			usage:      "Usage: /ungm [uid1],[uid2]...",
-			desc:       "Step down as a hub GM, or (GM/mod) remove other GMs. When the last GM leaves, the hub collapses and its added rooms are deleted.",
+			usage:      "Usage: /ungm [uid1],[uid2]...\nModerators can demote a GM from anywhere; /hub demote <uid> is an alias.",
+			desc:       "Step down as a hub GM, or (GM/mod) remove other GMs. Moderators can demote any GM by UID from anywhere, without standing in the hub. When the last GM is gone, the hub collapses and its added rooms are deleted.",
 			reqPerms:   permissions.PermissionField["NONE"],
 			category:   "hubs",
 			hubCmd:     true,
@@ -3667,7 +3667,7 @@ func initCommands() {
 			handler:    cmdHub,
 			minArgs:    0,
 			usage:      hubUsage,
-			desc:       "Hub controller: info, rename, description, rooms, music, hidden counts, moving/ejecting players inside the hub, transferring GM and closing the hub. /hub save prints a copyable HUB1.… configuration code that is kept by you (the server stores nothing); /hub load <code> restores it.",
+			desc:       "Hub controller: info, rename, description, rooms, music, hidden counts, moving/ejecting players inside the hub, transferring GM, moderator demotion, and closing the hub. /hub save prints a copyable HUB1.… configuration code that is kept by you (the server stores nothing); /hub load <code> restores it.",
 			reqPerms:   permissions.PermissionField["NONE"],
 			category:   "hubs",
 			hubCmd:     true,
@@ -3840,7 +3840,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						header = "🏨 GM Controller\n" +
 							"A GM is whoever turned a room into a hub with /gm (or created a personal room with /gm new). " +
 							"That room is the hub root; rooms added with /hub area add belong to the same GM, and every hub room is punishment-free while the hub exists. " +
-							"When the last GM leaves, the hub collapses and the added rooms are deleted; personal /gm new rooms are deleted with the hub too.\n" +
+							"When the last GM disconnects, is demoted, or steps down, the hub collapses and the added rooms are deleted; personal /gm new rooms are deleted with the hub too.\n" +
 							"Save a layout with /hub save: it prints one HUB1.… code for you to keep locally — the server stores nothing — and /hub load <code> recreates it anywhere (creating a personal hub room if you are not in one).\n\n" + header
 					}
 					client.SendServerMessage(header + strings.Join(lines, "\n") + "\n\nFor detailed usage on any command: /<command> -h")

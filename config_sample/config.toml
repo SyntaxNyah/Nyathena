@@ -1578,8 +1578,8 @@ enable_tui = false
 # types /gm while standing in an ordinary area, and THAT area becomes the hub's
 # root. The GM then expands it with /hub area add <name>, and every added room
 # is automatically GM-controlled and punishment-free. Hubs are never saved to
-# disk; when their last GM leaves or disconnects the hub collapses and its
-# added rooms are deleted.
+# disk; when no GM remains (disconnect, demotion, or step-down) the hub collapses
+# and its added rooms are deleted.
 #
 # While true, /gm, /ungm and /hub ... appear in their own /help category
 # (/help hubs, and /help gm for the controller guide). When false, none of
