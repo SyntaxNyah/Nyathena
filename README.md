@@ -156,12 +156,15 @@ Full reference: `docs/MUDAE.md`. In-game: `/help mudae`.
 ### Hubs & the GM Controller (`enable_hub = true`)
 
 A hub is a player-run cluster of RP rooms built on top of an ordinary area.
-There is no `/hub create`: a player runs **`/gm`** while standing in a room, and
-*that room becomes the hub's root*. The GM expands it with
+A player runs **`/gm`** while standing in a room, and *that room becomes the
+hub's root* — or runs **`/gm new [name]`** to create their own personal hub room
+anywhere (useful when the room they are in is protected). The GM expands it with
 **`/hub area add <name>`**, and every added room is automatically GM-controlled
-and **punishment-free** for as long as the hub exists. Hubs are never saved to
-disk; when the last GM leaves or disconnects, the hub collapses and its added
-rooms are deleted.
+and **punishment-free** for as long as the hub exists. A personal hub room is
+ephemeral: when the hub loses its last GM (after the grace period) it is deleted
+with the rest, so empty GM-less hubs simply stop existing. The server keeps a cap
+on concurrent hubs (`hub_max_hubs`, default 50). Hubs are never saved to disk by
+the server; a GM can keep a copy of their layout locally with `/hub save`.
 
 Expansion is server-side only, so it works on desktop AO2 2.8+ and WebAO with no
 client changes: once a hub has more than one room, the area list shows a single
@@ -177,6 +180,7 @@ prints the GM-controller guide):
 | Command | Effect |
 |---------|--------|
 | `/gm` | Turn the room you are in into a hub and become its GM. In an existing hub: report the GM(s), or reclaim it during the collapse grace window. |
+| `/gm new [name]` | Create your own **personal hub room** (new area) anywhere, become its GM, and move into it. The room is deleted with the hub when its last GM leaves. |
 | `/gm <uid1>,<uid2>…` / `/gm *` | Nominate additional GMs (must already be inside the hub; `*` = all of your own clients). |
 | `/ungm` | Step down, or (GM/mod) remove other GMs. The last GM leaving starts the collapse countdown. |
 | `/hub` | Hub card: name, GM(s), root room, room/player counts, music mode, description. |
@@ -194,6 +198,8 @@ prints the GM-controller guide):
 | `/hub move <uid> <room>` | Move a player **between this hub's rooms only**. A target outside the hub, or a destination outside it, is refused. |
 | `/hub eject <uid>` | Move a player out of the hub's added rooms, back to the root. |
 | `/hub transfer <uid>` | Hand GM ownership to another player inside the hub. |
+| `/hub save` | Print a copyable `HUB1.…` code describing this hub (name, description, rooms with backgrounds/docs, music, hidden counts). **Nothing is stored on the server** — keep the code yourself. |
+| `/hub load <code>` | Restore a saved layout: updates the hub you manage, or creates a new personal hub room from it if you are not in one. Invalid/reused room names are skipped and reported. |
 | `/hub close confirm` | Collapse the hub now (added rooms are deleted, occupants move to the root). |
 
 **Behaviour notes**
@@ -215,9 +221,18 @@ prints the GM-controller guide):
   hub, including rooms added later (`/doc`, `/bg`, `/lock`, `/area rename`,
   testimony, etc.).
 - **Collapse:** last GM leaves/disconnects → `hub_gm_grace_seconds` countdown
-  (default 120 s, `0` = instant) with a warning to the hub → added rooms are
-  deleted, occupants move to the root, hub music and punishment immunity end.
-  A GM can cancel the countdown by returning and running `/gm`.
+  (default 600 s / 10 minutes, `0` = instant) with a warning to the hub → added
+  rooms are deleted, occupants move to the hub root (or to the first area for a
+  personal hub, whose root is deleted too), hub music and punishment immunity
+  end. A GM can cancel the countdown by returning and running `/gm`.
+- **Personal rooms:** `/gm new` creates a new root room instead of claiming an
+  existing area. It is subject to the same anti-hoarding rule, the hub cap
+  (`hub_max_hubs`, default 50) and the normal room-name validation, and it is
+  deleted with the hub when the last GM leaves.
+- **Save/load without server storage:** `/hub save` prints one copyable
+  `HUB1.…` code (JSON + base64url) and writes nothing server-side. `/hub load
+  <code>` restores it, creating a personal hub room automatically when run
+  outside a hub. Music URLs in a loaded code are re-checked against `cdns.txt`.
 - **Anti-hoarding:** one identity (IPID) may be GM of only one hub at a time;
   moderators are exempt.
 - **Protected areas cannot be claimed:** `/gm` refuses a punishment-safe
@@ -228,9 +243,10 @@ prints the GM-controller guide):
 
 Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,
 `/gm`, `/ungm` and `/hub …` do not exist and areas stay classic `/cm` rooms),
-`hub_max_hubs`, `hub_max_areas`, `hub_music_max_entries`,
-`hub_gm_grace_seconds`, `hub_hide_player_counts`, `hub_allow_lobby_claim`,
-`hub_show_expand_in_area_list`, `hub_collapse_announce_seconds`.
+`hub_max_hubs` (default 50), `hub_max_areas`, `hub_music_max_entries`,
+`hub_gm_grace_seconds` (default 600), `hub_hide_player_counts`,
+`hub_allow_lobby_claim`, `hub_show_expand_in_area_list`,
+`hub_collapse_announce_seconds`.
 
 ### Discord Bot Integration
 

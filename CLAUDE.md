@@ -1348,14 +1348,18 @@ Both are `CM` commands in the 📝 Testimony help category, and are grantable to
 
 ## Hubs / GM controller (`enable_hub = true`)
 
-A hub is a player-run cluster of RP rooms layered over an existing area. There is
-no `/hub create`: a player runs `/gm` in an ordinary (non-lobby, see
-`hub_allow_lobby_claim`) area and **that area becomes the hub root**. The GM adds
-rooms with `/hub area add <name>`; added rooms are created with
-`area.NewAreaWithVoiceDefault` (inheriting the root's background, iniswap and
-no-interrupt settings) and appended to the live area list. Added rooms are never
-persisted: when the last GM leaves/disconnects the hub collapses and they are
-deleted.
+A hub is a player-run cluster of RP rooms layered over an existing area. A player
+runs `/gm` in an ordinary (non-lobby, see `hub_allow_lobby_claim`) area and
+**that area becomes the hub root**, or runs `/gm new [name]` to create a brand-new
+personal room anywhere and be moved into it (this is the escape hatch when the
+current area is protected). The GM adds rooms with `/hub area add <name>`; added
+rooms are created with `area.NewAreaWithVoiceDefault` (inheriting the root's
+background, iniswap and no-interrupt settings) and appended to the live area
+list. Added rooms are never persisted; when the last GM leaves/disconnects the
+hub collapses and they are deleted. A `/gm new` root is marked
+`rootEphemeral`: it is deleted with the hub too, so empty GM-less hubs simply
+stop existing. `hub_max_hubs` defaults to 50 and the disconnect grace period
+(`hub_gm_grace_seconds`) defaults to 600 seconds (10 minutes).
 
 **Data model (`internal/athena/hub.go`).** `Hub` holds the root, the ordered room
 list, GM identities (IPIDs, so multiclients and reconnects behave), the hub music
@@ -1400,22 +1404,29 @@ same in `pktAM` → `Client.handleHubListClick`:
   (exactly KFO's `viewlist.remove("arup")`) so the columns cannot misalign. It is
   re-enabled when no multi-room hub remains.
 
-**GM lifecycle.** `/gm` claims an unclaimed area (`createHub`) or reclaims an
-existing hub during its grace window; `/gm <uids>`/`/gm *` nominates GMs already
-inside the hub; `/ungm` demotes (self allowed). GM identities are IPIDs; a
-player may GM only one hub (anti-hoarding, moderators exempt). `createHub`
-refuses protected rooms via `hubClaimBlockedReason`: punishment-safe
-(`antipunish` / `/punishmentsafe true`), `allow_cms = false` / `/allowcms false`,
-and admin-locked areas cannot become hubs, so the operator's safe spaces stay
-unclaimable (including by moderators). On leaving a hub
+**GM lifecycle.** `/gm` claims an unclaimed area (`createHub`), `/gm new [name]`
+creates a personal ephemeral root (`createPersonalHub`), and `/gm <uids>`/`/gm *`
+nominates GMs already inside the hub; `/ungm` demotes (self allowed). GM
+identities are IPIDs; a player may GM only one hub (anti-hoarding, moderators
+exempt). `createHub` refuses protected rooms via `hubClaimBlockedReason`:
+punishment-safe (`antipunish` / `/punishmentsafe true`),
+`allow_cms = false` / `/allowcms false`, and admin-locked areas cannot become
+hubs, so the operator's safe spaces stay unclaimable (including by moderators);
+those refusals point players at `/gm new`. On leaving a hub
 or disconnecting (`JoinArea` → `onClientAreaChanged`, and `clientCleanup`),
 `hubHandleClientDeparted` removes the identity when no client of that IPID
 remains inside; when that was the last GM, `scheduleHubCollapse` starts a
-`hub_gm_grace_seconds` timer (0 = immediate) with a warning, and `collapseHub`
-moves occupants to the root, removes the registry entry, deletes the added rooms,
-republishes everything (including a fresh `FM` for former members) and logs an
-audit line. `/hub close confirm` is the manual equivalent and `/hub transfer`
-hands ownership over. Hubs are intentionally in-memory only.
+`hub_gm_grace_seconds` timer (default 600s, 0 = immediate) with a warning, and
+`collapseHub` moves occupants out, removes the registry entry, deletes the added
+rooms (and the root too when it is ephemeral), republishes everything (including
+a fresh `FM` for former members) and logs an audit line. A personal root's
+in-memory log is copied into the fallback area on collapse so deleting the room
+cannot destroy the evidence. `/hub close confirm` is the manual equivalent and
+`/hub transfer` hands ownership over. Hubs are intentionally in-memory only.
+Because GM and CM are the same authority inside a hub, claiming or being
+nominated adds the client as a CM of the room they are standing in (root CM on
+claim); `HasCMPermission` already treats a hub GM as a CM everywhere else in the
+hub.
 
 **Punishment-free hubs.** `punishmentSafeArea(a)` (`punishment_kill_switch.go`)
 now returns true for any area owned by a live hub, so every existing
@@ -1434,6 +1445,16 @@ ARUP column shows `Name (UID) [GM]` for hub GMs.
 **Moderation labels.** `pktModcall` appends ` (hub: Name)` to the `Area:` line and
 passes the hub to `webhook.PostModcall`, which adds a `Hub` embed field;
 `alertCensorTrip` uses the same suffix.
+
+**Save/load without server storage.** `/hub save` serialises the hub to a
+`HUB1.<base64url(JSON)>` code containing the hub name, description, hide-counts
+flag, music list + replace flag, and every room's name/background/doc/description.
+The code is printed to the GM over OOC and deliberately never written to disk.
+`/hub load <code>` parses it (64 KB cap, version check) and either updates the hub
+the caller manages or, outside a hub, creates a personal hub room from it, then
+recreates missing rooms with `createHubSubArea` (respecting the room cap and
+name rules), applies settings, re-checks music URLs against `cdns.txt` and
+rebuilds the hub music view. Skipped rooms are reported back to the caller.
 
 **Logging is tied to the hub root.** `logTargetArea` redirects every buffer and
 area-log write for a hub-created room to the hub's root area, so deleting a room

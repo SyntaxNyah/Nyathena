@@ -1587,9 +1587,10 @@ enable_tui = false
 # Default: false
 enable_hub = false
 
-# Maximum number of hubs that may exist at the same time.
-# Default: 8
-hub_max_hubs = 8
+# Maximum number of hubs that may exist at the same time. Each hub is one
+# player's personal cluster of rooms; empty hubs are cleaned up automatically.
+# Default: 50
+hub_max_hubs = 50
 
 # Maximum number of rooms a single hub may contain, including its root.
 # Default: 8
@@ -1603,8 +1604,8 @@ hub_music_max_entries = 200
 # Grace period, in seconds, after a hub loses its last GM before it collapses.
 # The GM can reconnect or re-claim with /gm during this window. Set to 0 to
 # collapse immediately.
-# Default: 120
-hub_gm_grace_seconds = 120
+# Default: 600 (10 minutes)
+hub_gm_grace_seconds = 600
 
 # Default for new hubs: hide player counts in the hub's areas from the area
 # list. Toggle per hub with /hub hide on|off. (ARUP is positional over the

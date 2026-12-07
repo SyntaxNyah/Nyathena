@@ -235,6 +235,99 @@ func TestDocKeepsFullTextAndAreaDescAllowsCM(t *testing.T) {
 	}
 }
 
+func TestPersonalHubCreatesAndDeletesItsRoot(t *testing.T) {
+	gm, target, _, _, lobby, _, _ := hubTestSetup(t)
+
+	cmdGM(gm, []string{"new", "Private Room"}, "")
+
+	hubs := hubListSnapshot()
+	if len(hubs) != 1 {
+		t.Fatalf("expected exactly one hub, got %d", len(hubs))
+	}
+	h := hubs[0]
+	root := h.Root()
+	if root == nil || root.Name() != "Private Room" {
+		t.Fatalf("personal hub root = %v", root)
+	}
+	if !h.rootEphemeral {
+		t.Fatal("/gm new should create an ephemeral root")
+	}
+	if gm.Area() != root {
+		t.Fatal("GM was not moved into their personal room")
+	}
+	if hubForArea(root) != h {
+		t.Fatal("personal room is not registered as the hub root")
+	}
+
+	target.SetArea(root)
+	addToBuffer(target, "IC", "secret evidence", false)
+
+	collapseHub(h, "test collapse")
+
+	if hubForArea(root) != nil {
+		t.Fatal("personal hub survived its collapse")
+	}
+	for _, a := range areaList() {
+		if a == root {
+			t.Fatal("personal hub root still exists as an area")
+		}
+	}
+	if gm.Area() != lobby {
+		t.Fatalf("GM was not moved to the fallback area; in %v", gm.Area().Name())
+	}
+	if !strings.Contains(strings.Join(lobby.Buffer(), "\n"), "secret evidence") {
+		t.Fatal("personal hub log evidence was not carried into the fallback area")
+	}
+}
+
+func TestHubExportImportRoundTrip(t *testing.T) {
+	gm, _, _, _, lobby, root, _ := hubTestSetup(t)
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	cmdHubArea(gm, []string{"add", "Room A"})
+	cmdHubMusic(gm, []string{"add", "theme.opus"})
+	h.setDescription("my saved hub")
+	h.setHideCounts(true)
+
+	code, err := exportHubCode(h)
+	if err != nil {
+		t.Fatalf("exportHubCode: %v", err)
+	}
+	if !strings.HasPrefix(code, hubExportPrefix) {
+		t.Fatalf("unexpected code prefix: %q", code)
+	}
+
+	collapseHub(h, "test collapse")
+	gm.SetArea(lobby)
+
+	cmdHub(gm, []string{"load", code}, "")
+
+	hubs := hubListSnapshot()
+	if len(hubs) != 1 {
+		t.Fatalf("import did not create a hub (got %d)", len(hubs))
+	}
+	h2 := hubs[0]
+	if h2.Name() != "Root Room Hub" {
+		t.Fatalf("imported hub name = %q", h2.Name())
+	}
+	if h2.AreaCount() != 2 {
+		t.Fatalf("imported hub has %d rooms, want 2", h2.AreaCount())
+	}
+	if !h2.HideCounts() {
+		t.Fatal("imported hub lost hide-counts")
+	}
+	if h2.Description() != "my saved hub" {
+		t.Fatalf("imported hub description = %q", h2.Description())
+	}
+	music := strings.Join(h2.MusicEntries(), "\n")
+	if !strings.Contains(music, "theme.opus") {
+		t.Fatalf("imported hub lost its music: %q", music)
+	}
+	if !h2.isGM(gm.Ipid()) {
+		t.Fatal("loader is not the GM of the imported hub")
+	}
+}
+
 func TestProtectedAreasCannotBeClaimed(t *testing.T) {
 	newTestClients(t)
 

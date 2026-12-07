@@ -3647,7 +3647,7 @@ func initCommands() {
 			handler:    cmdGM,
 			minArgs:    0,
 			usage:      gmUsage,
-			desc:       "Claim the area you are standing in as a hub (it becomes the hub's root), list the hub's GMs, or nominate more GMs. Added rooms are yours to manage and punishment-free while the hub exists.",
+			desc:       "Claim the area you are standing in as a hub (it becomes the hub's root), create your own personal hub room with /gm new [name], list the hub's GMs, or nominate more GMs. Added rooms are yours to manage and punishment-free while the hub exists.",
 			reqPerms:   permissions.PermissionField["NONE"],
 			category:   "hubs",
 			hubCmd:     true,
@@ -3667,7 +3667,7 @@ func initCommands() {
 			handler:    cmdHub,
 			minArgs:    0,
 			usage:      hubUsage,
-			desc:       "Hub controller: info, rename, description, rooms, music, hidden counts, moving/ejecting players inside the hub, transferring GM and closing the hub.",
+			desc:       "Hub controller: info, rename, description, rooms, music, hidden counts, moving/ejecting players inside the hub, transferring GM and closing the hub. /hub save prints a copyable HUB1.… configuration code that is kept by you (the server stores nothing); /hub load <code> restores it.",
 			reqPerms:   permissions.PermissionField["NONE"],
 			category:   "hubs",
 			hubCmd:     true,
@@ -3838,9 +3838,10 @@ func ParseCommand(client *Client, command string, args []string) {
 					header := fmt.Sprintf("%v %v Commands\n%v\n\n", cat.emoji, cat.title, cat.desc)
 					if cat.name == "hubs" && gmGuide {
 						header = "🏨 GM Controller\n" +
-							"A GM is whoever turned a room into a hub with /gm. That room is the hub root; " +
-							"rooms added with /hub area add belong to the same GM, and every hub room is punishment-free while the hub exists. " +
-							"When the last GM leaves, the hub collapses and the added rooms are deleted.\n\n" + header
+							"A GM is whoever turned a room into a hub with /gm (or created a personal room with /gm new). " +
+							"That room is the hub root; rooms added with /hub area add belong to the same GM, and every hub room is punishment-free while the hub exists. " +
+							"When the last GM leaves, the hub collapses and the added rooms are deleted; personal /gm new rooms are deleted with the hub too.\n" +
+							"Save a layout with /hub save: it prints one HUB1.… code for you to keep locally — the server stores nothing — and /hub load <code> recreates it anywhere (creating a personal hub room if you are not in one).\n\n" + header
 					}
 					client.SendServerMessage(header + strings.Join(lines, "\n") + "\n\nFor detailed usage on any command: /<command> -h")
 					return

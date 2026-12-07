@@ -36,6 +36,8 @@
 package athena
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -48,6 +50,7 @@ import (
 	aolib "github.com/AO-Underground/aolib/go/v2"
 	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/logger"
+	"github.com/MangosArentLiterature/Athena/internal/permissions"
 	"github.com/MangosArentLiterature/Athena/internal/sliceutil"
 )
 
@@ -75,6 +78,7 @@ type Hub struct {
 	replaceMusic bool
 	musicView    atomic.Pointer[[]string]
 	hideCounts   bool
+	rootEphemeral bool // true for /gm new personal rooms: collapse deletes the root too
 	createdAt    time.Time
 	collapseAt   time.Time
 	collapseGen  uint64
@@ -502,10 +506,10 @@ func hubClaimBlockedReason(a *area.Area) string {
 		return "You are not in an area."
 	}
 	if a.PunishmentSafe() {
-		return "This area is punishment-safe (protected) and cannot become a hub."
+		return "This area is punishment-safe (protected) and cannot become a hub. Use /gm new [name] to create your own room."
 	}
 	if !a.CMsAllowed() {
-		return "This area does not allow CMs and cannot become a hub."
+		return "This area does not allow CMs and cannot become a hub. Use /gm new [name] to create your own room."
 	}
 	if a.AdminLocked() {
 		return "This area is admin-locked and cannot become a hub."
@@ -520,7 +524,7 @@ func createHub(c *Client, root *area.Area) (*Hub, string) {
 	if reason := hubClaimBlockedReason(root); reason != "" {
 		return nil, reason
 	}
-	maxHubs := 8
+	maxHubs := 50
 	if config != nil && config.MaxHubs > 0 {
 		maxHubs = config.MaxHubs
 	}
@@ -557,8 +561,149 @@ func createHub(c *Client, root *area.Area) (*Hub, string) {
 	hubList = append(hubList, h)
 	publishHubAreaIndexLocked()
 	hubMu.Unlock()
+	// GM and CM are the same authority inside a hub: the claimer is also a CM
+	// of the root room, so the room reads as theirs in the CM column.
+	root.AddCM(c.Uid())
 	return h, ""
 }
+
+// personalHubRoomName picks the name for a /gm new room. An explicit name must
+// pass the normal hub-room validation; a blank one becomes "<OOC name>'s Hub",
+// with a numeric suffix if that is already taken.
+func personalHubRoomName(c *Client, requested string) (string, string) {
+	requested = strings.TrimSpace(requested)
+	if requested != "" {
+		if reason := hubAreaNameRejection(requested); reason != "" {
+			return "", reason
+		}
+		return requested, ""
+	}
+	base := strings.TrimSpace(oocDisplayName(c))
+	base = strings.Map(func(r rune) rune {
+		switch r {
+		case '#', '%', '$', '&':
+			return -1
+		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, base)
+	base = strings.TrimSpace(base)
+	if base == "" {
+		base = "Personal"
+	}
+	if candidate := base + "'s Hub"; hubAreaNameRejection(candidate) == "" {
+		return candidate, ""
+	}
+	for i := 2; i <= 99; i++ {
+		if candidate := fmt.Sprintf("%s's Hub %d", base, i); hubAreaNameRejection(candidate) == "" {
+			return candidate, ""
+		}
+	}
+	return "", "Could not pick a free name for your hub room. Use /gm new <name>."
+}
+
+// createPersonalHub creates a brand-new room and makes it a personal hub owned
+// by c, then moves c into it. The root is ephemeral: it is deleted with the hub
+// when the last GM leaves, so empty personal hubs simply stop existing.
+func createPersonalHub(c *Client, requested, bg, doc, description string) (*Hub, *area.Area, string) {
+	if !hubEnabled() {
+		return nil, nil, "Hubs are disabled on this server."
+	}
+	if c == nil || c.Area() == nil {
+		return nil, nil, "You are not in an area."
+	}
+	areaTopologyMu.Lock()
+	defer areaTopologyMu.Unlock()
+
+	if !permissions.IsModerator(c.Perms()) {
+		if other := hubSelfAlreadyGM(c.Ipid(), nil); other != nil {
+			return nil, nil, fmt.Sprintf("You are already a GM of hub %q. Use /ungm there first.", other.Name())
+		}
+	}
+	name, reason := personalHubRoomName(c, requested)
+	if reason != "" {
+		return nil, nil, reason
+	}
+	maxHubs := 50
+	if config != nil && config.MaxHubs > 0 {
+		maxHubs = config.MaxHubs
+	}
+	hubMu.RLock()
+	n := len(hubList)
+	hubMu.RUnlock()
+	if n >= maxHubs {
+		return nil, nil, fmt.Sprintf("The server already has the maximum number of hubs (%d). Try again when one closes.", maxHubs)
+	}
+	cur := c.Area()
+	if bg == "" {
+		bg = "default"
+		if cur != nil && cur.Background() != "" {
+			bg = cur.Background()
+		}
+	}
+	bufSize := 0
+	voiceDefault := true
+	hide := false
+	if config != nil {
+		bufSize = config.BufSize
+		voiceDefault = config.DefaultAreaVoiceAllowed
+		hide = config.HidePlayerCounts
+	}
+	root := area.NewAreaWithVoiceDefault(area.AreaData{
+		Name:          name,
+		Bg:            bg,
+		Allow_cms:     true,
+		Allow_iniswap: cur.IniswapAllowed(),
+		Force_noint:   cur.NoInterrupt(),
+	}, len(getCharacters()), bufSize, area.EviCMs, voiceDefault)
+	if doc != "" {
+		root.SetDoc(doc)
+	}
+	if description != "" {
+		root.SetDescription(description)
+	}
+
+	hubMu.Lock()
+	if len(hubList) >= maxHubs {
+		hubMu.Unlock()
+		return nil, nil, fmt.Sprintf("The server already has the maximum number of hubs (%d). Try again when one closes.", maxHubs)
+	}
+	hubNextID++
+	h := &Hub{
+		id:            hubNextID,
+		name:          name,
+		root:          root,
+		areas:         []*area.Area{root},
+		gms:           map[string]struct{}{},
+		hideCounts:    hide,
+		rootEphemeral: true,
+		createdAt:     time.Now(),
+	}
+	h.mu.Lock()
+	h.gms[c.Ipid()] = struct{}{}
+	h.publishGMViewLocked()
+	h.rebuildMusicViewLocked()
+	h.mu.Unlock()
+	hubList = append(hubList, h)
+	publishHubAreaIndexLocked()
+	hubMu.Unlock()
+
+	setAreaList(append(append([]*area.Area(nil), areaList()...), root))
+	root.AddCM(c.Uid())
+	if logger.EnableAreaLogging {
+		if err := logger.CreateAreaLogDirectory(root.DefaultName()); err != nil {
+			logger.LogErrorf("Failed to create hub room log directory for %v: %v", root.DefaultName(), err)
+		}
+	}
+	republishAreaTopologyLocked()
+	if !c.ChangeArea(root) {
+		return h, root, "The room was created, but you could not be moved into it (you may be jailed)."
+	}
+	return h, root, ""
+}
+
 
 // createHubSubArea adds a room to h. Returns the new area and an error string.
 func createHubSubArea(h *Hub, name string) (*area.Area, string) {
@@ -677,7 +822,7 @@ func renameHubSubArea(h *Hub, target *area.Area, newName string) string {
 // gone. Repeated calls re-arm from now (the generation counter invalidates any
 // older timers).
 func scheduleHubCollapse(h *Hub) {
-	grace := 120
+	grace := 600
 	announce := 10
 	if config != nil {
 		if config.GMGraceSeconds >= 0 {
@@ -755,9 +900,10 @@ func collapseHubIfEmpty(h *Hub, gen uint64) {
 	collapseHub(h, "its last GM left")
 }
 
-// collapseHub deletes a hub: occupants of added rooms are moved to the root,
-// every added room is removed from the server, and the hub record disappears.
-// The root area itself is never deleted — it simply stops being a hub.
+// collapseHub deletes a hub: occupants are moved out, the added rooms are
+// removed from the server, and the hub record disappears. For a claimed hub the
+// root is an ordinary configured area and survives; for a /gm new personal hub
+// the root is itself ephemeral and is deleted with the rest.
 func collapseHub(h *Hub, reason string) {
 	areaTopologyMu.Lock()
 	defer areaTopologyMu.Unlock()
@@ -766,22 +912,53 @@ func collapseHub(h *Hub, reason string) {
 	}
 	root := h.Root()
 	rooms := h.Areas()
-	hubBroadcast(h, "🏨 This hub is collapsing — its added rooms are being removed.")
-
-	// Move everyone out of the added rooms before those areas disappear.
-	for _, room := range rooms {
-		if room == root {
-			continue
-		}
-		clients.ForEach(func(c *Client) {
-			if c.Uid() != -1 && c.Area() == room {
-				if root != nil {
-					c.forceChangeArea(root)
-				} else if lobby := firstArea(); lobby != nil {
-					c.forceChangeArea(lobby)
+	deleteRoot := h.rootEphemeral
+	var fallback *area.Area
+	if deleteRoot {
+		fallback = firstArea()
+		if fallback == root {
+			fallback = nil
+			for _, a := range areaList() {
+				if a != root {
+					fallback = a
+					break
 				}
 			}
-		})
+		}
+	} else {
+		fallback = root
+	}
+	msg := "🏨 This hub is collapsing — its added rooms are being removed."
+	if deleteRoot {
+		msg = "🏨 This personal hub is collapsing — its rooms are being removed."
+	}
+	hubBroadcast(h, msg)
+
+	// Move everyone out of every room that is about to disappear.
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 || fallback == nil {
+			return
+		}
+		for _, room := range rooms {
+			if c.Area() != room {
+				continue
+			}
+			if room == root && !deleteRoot {
+				return
+			}
+			if c.Area() != fallback {
+				c.forceChangeArea(fallback)
+			}
+			return
+		}
+	})
+
+	// A personal hub's root disappears with the hub; carry its in-memory log
+	// into the fallback room so deleting the room cannot delete the evidence.
+	if deleteRoot && root != nil && fallback != nil {
+		for _, line := range root.Buffer() {
+			fallback.UpdateBuffer(line + fmt.Sprintf(" [hub: %s]", h.Name()))
+		}
 	}
 
 	hubMu.Lock()
@@ -789,31 +966,31 @@ func collapseHub(h *Hub, reason string) {
 	publishHubAreaIndexLocked()
 	hubMu.Unlock()
 
+	deleted := make(map[*area.Area]bool, len(rooms))
+	for _, room := range rooms {
+		if room == root && !deleteRoot {
+			continue
+		}
+		deleted[room] = true
+	}
 	kept := make([]*area.Area, 0, len(areaList()))
 	for _, a := range areaList() {
-		keep := true
-		for _, room := range rooms {
-			if room != root && a == room {
-				keep = false
-				break
-			}
-		}
-		if keep {
+		if !deleted[a] {
 			kept = append(kept, a)
 		}
 	}
 	setAreaList(kept)
 	republishAreaTopologyLocked()
 
-	// Members who were already in the root never left the hub, so JoinArea
-	// never runs for them; refresh their music list explicitly now that the
-	// hub's override no longer applies.
+	// Members who were already in a surviving root never left the hub, so
+	// JoinArea never runs for them; refresh their music list explicitly now
+	// that the hub's override no longer applies.
 	clients.ForEach(func(c *Client) {
 		if c.Uid() == -1 {
 			return
 		}
 		for _, room := range rooms {
-			if c.Area() == room {
+			if c.Area() == room && !deleted[room] {
 				refreshClientMusic(c)
 				break
 			}
@@ -828,11 +1005,16 @@ func collapseHub(h *Hub, reason string) {
 	}
 	h.mu.Unlock()
 
-	if root != nil {
+	if deleteRoot {
+		if fallback != nil {
+			sendAreaServerMessage(fallback, fmt.Sprintf("🏨 Personal hub %q was removed because %s.", h.Name(), reason))
+		}
+	} else if root != nil {
 		sendAreaServerMessage(root, fmt.Sprintf("🏨 The hub has collapsed because %s. This area is a normal room again.", reason))
 	}
 	logger.WriteAudit(fmt.Sprintf("HUB | collapsed hub '%s' (id %d): %s", h.Name(), h.ID(), reason))
 }
+
 
 // republishAreaTopologyLocked rebuilds everything derived from the area list
 // after a room was added or removed: the name string pktAM matches against, the
@@ -1186,7 +1368,177 @@ func logTargetArea(a *area.Area) *area.Area {
 }
 
 
-// addMusicEntry appends a track to the hub list and rebuilds the view. Returns
+// Hub export/import: a compact, copyable representation of a hub's layout.
+// The server never writes these codes to disk -- /hub save prints one for the
+// GM to keep locally, and /hub load recreates the hub from a pasted code.
+const (
+	hubExportPrefix = "HUB1."
+	maxHubExportLen = 64 * 1024
+)
+
+type hubExportRoom struct {
+	Name        string `json:"name"`
+	Background  string `json:"bg,omitempty"`
+	Doc         string `json:"doc,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type hubExport struct {
+	V            int             `json:"v"`
+	Name         string          `json:"name,omitempty"`
+	Description  string          `json:"description,omitempty"`
+	HideCounts   bool            `json:"hide_counts,omitempty"`
+	ReplaceMusic bool            `json:"replace_music,omitempty"`
+	Music        []string        `json:"music,omitempty"`
+	Rooms        []hubExportRoom `json:"rooms"`
+}
+
+// exportHubCode serialises a hub to a HUB1.<base64url> code.
+func exportHubCode(h *Hub) (string, error) {
+	exp := hubExport{
+		V:            1,
+		Name:         h.Name(),
+		Description:  h.Description(),
+		HideCounts:   h.HideCounts(),
+		ReplaceMusic: h.replaceMusicEnabled(),
+		Music:        h.MusicEntries(),
+	}
+	for _, a := range h.Areas() {
+		exp.Rooms = append(exp.Rooms, hubExportRoom{
+			Name:        a.Name(),
+			Background:  a.Background(),
+			Doc:         a.Doc(),
+			Description: a.Description(),
+		})
+	}
+	raw, err := json.Marshal(exp)
+	if err != nil {
+		return "", err
+	}
+	code := hubExportPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	if len(code) > maxHubExportLen {
+		return "", fmt.Errorf("this hub's config is too large to export as one code (reduce room docs or music entries)")
+	}
+	return code, nil
+}
+
+// parseHubExport decodes a HUB1.<base64url> code.
+func parseHubExport(code string) (*hubExport, error) {
+	code = strings.TrimSpace(code)
+	if !strings.HasPrefix(code, hubExportPrefix) {
+		return nil, fmt.Errorf("that is not a hub config code (it should start with %s)", hubExportPrefix)
+	}
+	if len(code) > maxHubExportLen {
+		return nil, fmt.Errorf("that hub config code is too large")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(code[len(hubExportPrefix):])
+	if err != nil {
+		return nil, fmt.Errorf("the hub config code is damaged or incomplete")
+	}
+	var exp hubExport
+	if err := json.Unmarshal(raw, &exp); err != nil {
+		return nil, fmt.Errorf("the hub config code is damaged or incomplete")
+	}
+	if exp.V != 1 {
+		return nil, fmt.Errorf("unsupported hub config version %d", exp.V)
+	}
+	if len(exp.Rooms) == 0 {
+		return nil, fmt.Errorf("the hub config code has no rooms")
+	}
+	return &exp, nil
+}
+
+// applyHubExportRoomSettings copies background/doc/description onto a room.
+func applyHubExportRoomSettings(a *area.Area, r hubExportRoom) {
+	if a == nil {
+		return
+	}
+	if r.Background != "" {
+		a.SetBackground(r.Background)
+	}
+	a.SetDoc(r.Doc)
+	a.SetDescription(r.Description)
+}
+
+// applyHubExportMeta applies hub-level settings (name, description, music,
+// hidden counts) from an exported config. Invalid names are ignored.
+func applyHubExportMeta(h *Hub, exp *hubExport) {
+	if name := strings.TrimSpace(exp.Name); name != "" && hubNameRejection(h, name) == "" {
+		h.setName(name)
+	}
+	h.setDescription(exp.Description)
+	h.setHideCounts(exp.HideCounts)
+	limit := 200
+	if config != nil && config.MusicMaxEntries > 0 {
+		limit = config.MusicMaxEntries
+	}
+	music := make([]string, 0, len(exp.Music))
+	for _, entry := range exp.Music {
+		entry = strings.TrimSpace(entry)
+		if entry == "" || len(music) >= limit {
+			continue
+		}
+		if isMusicURL(entry) {
+			if !isAllowedCDN(entry) {
+				continue
+			}
+		} else {
+			shadowed := false
+			for _, a := range areaList() {
+				if strings.EqualFold(a.Name(), entry) {
+					shadowed = true
+					break
+				}
+			}
+			if shadowed {
+				continue
+			}
+		}
+		music = append(music, entry)
+	}
+	h.mu.Lock()
+	h.music = music
+	h.replaceMusic = exp.ReplaceMusic
+	h.rebuildMusicViewLocked()
+	h.mu.Unlock()
+}
+
+// applyHubExportRooms recreates missing rooms and applies every exported room's
+// settings to the matching room or root. Returns counts and skip messages.
+func applyHubExportRooms(h *Hub, exp *hubExport) (created, updated int, skipped []string) {
+	if len(exp.Rooms) == 0 {
+		return
+	}
+	applyHubExportRoomSettings(h.Root(), exp.Rooms[0])
+	for _, r := range exp.Rooms[1:] {
+		name := strings.TrimSpace(r.Name)
+		if name == "" {
+			skipped = append(skipped, "(unnamed room)")
+			continue
+		}
+		var target *area.Area
+		for _, a := range h.Areas() {
+			if strings.EqualFold(a.Name(), name) {
+				target = a
+				break
+			}
+		}
+		if target == nil {
+			a, errMsg := createHubSubArea(h, name)
+			if errMsg != "" {
+				skipped = append(skipped, name+": "+errMsg)
+				continue
+			}
+			target = a
+			created++
+		} else {
+			updated++
+		}
+		applyHubExportRoomSettings(target, r)
+	}
+	return
+}
+
 // the new entry count and false when the configured cap is reached.
 func (h *Hub) addMusicEntry(entry string) (int, bool) {
 	limit := 200

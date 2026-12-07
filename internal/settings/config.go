@@ -709,10 +709,10 @@ func DefaultConfig() *Config {
 		DefaultMudaeConfig(),
 		HubConfig{
 			EnableHub:            false,
-			MaxHubs:              8,
+			MaxHubs:              50,
 			MaxAreas:             8,
 			MusicMaxEntries:      200,
-			GMGraceSeconds:       120,
+			GMGraceSeconds:       600,
 			HidePlayerCounts:     false,
 			AllowLobbyClaim:      false,
 			ShowHubInAreaList:    true,

@@ -30,16 +30,16 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
 )
 
-const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|close confirm]"
+const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|save|load <code>|close confirm]\n/hub save prints a copyable code for this hub; nothing is stored on the server. /hub load <code> restores one."
 
-const gmUsage = "Usage: /gm [uid1],[uid2]... | /gm * | /gm list\nRun /gm with no arguments in a plain area to turn it into a hub."
+const gmUsage = "Usage: /gm [uid1],[uid2]... | /gm * | /gm list | /gm new [name]\nRun /gm with no arguments in an area to turn it into a hub. /gm new creates your own personal hub room anywhere (useful when the area you are in is protected)."
 
 // requireHub returns the hub the caller is standing in, or reports why there is
 // none.
 func requireHub(client *Client) *Hub {
 	h := hubForArea(client.Area())
 	if h == nil {
-		client.SendServerMessage("You are not in a hub. Use /gm in an area to turn it into one.")
+		client.SendServerMessage("You are not in a hub. Use /gm to claim this room or /gm new [name] to create a personal one.")
 	}
 	return h
 }
@@ -111,6 +111,24 @@ func cmdGM(client *Client, args []string, usage string) {
 	}
 	h := hubForArea(client.Area())
 
+	if len(args) > 0 && strings.EqualFold(args[0], "new") {
+		newHub, room, errMsg := createPersonalHub(client, strings.Join(args[1:], " "), "", "", "")
+		if newHub == nil {
+			client.SendServerMessage(errMsg)
+			return
+		}
+		hubBroadcast(newHub, fmt.Sprintf("🏨 %s created this personal hub. It is punishment-free and will be deleted when its last GM leaves.", oocDisplayName(client)))
+		sendCMArup()
+		if errMsg != "" {
+			client.SendServerMessage(errMsg)
+		} else {
+			client.SendServerMessage(fmt.Sprintf("Created and moved you into %q. Use /hub area add <name> to expand it, /hub for the controls.", room.Name()))
+		}
+		addToBuffer(client, "CMD", "Created a personal hub room.", false)
+		logger.WriteAudit(fmt.Sprintf("HUB | %s created personal hub '%s' (id %d)", oocDisplayName(client), newHub.Name(), newHub.ID()))
+		return
+	}
+
 	if len(args) > 0 && strings.EqualFold(args[0], "list") {
 		if h == nil {
 			client.SendServerMessage("You are not in a hub.")
@@ -129,7 +147,7 @@ func cmdGM(client *Client, args []string, usage string) {
 		// Claim a plain area as a hub root.
 		a := client.Area()
 		if a == firstArea() && (config == nil || !config.AllowLobbyClaim) {
-			client.SendServerMessage("The lobby (area 0) cannot become a hub. Pick another room.")
+			client.SendServerMessage("The lobby (area 0) cannot become a hub. Pick another room, or use /gm new [name] to create your own.")
 			return
 		}
 		if !permissions.IsModerator(client.Perms()) {
@@ -199,6 +217,10 @@ func cmdGM(client *Client, args []string, usage string) {
 			}
 		}
 		if h.addGM(c.Ipid()) {
+			if c.Area() != nil {
+				// GM and CM are the same thing inside a hub.
+				c.Area().AddCM(c.Uid())
+			}
 			c.SendServerMessage("You are now a GM of this hub.")
 			count++
 			report += fmt.Sprintf("%v, ", c.Uid())
@@ -294,6 +316,10 @@ func cmdHub(client *Client, args []string, usage string) {
 		cmdHubEject(client, rest)
 	case "transfer":
 		cmdHubTransfer(client, rest)
+	case "save", "export":
+		hubSaveCode(client)
+	case "load", "import":
+		hubLoadCode(client, rest)
 	case "close":
 		cmdHubClose(client, rest)
 	default:
@@ -852,6 +878,94 @@ func cmdHubTransfer(client *Client, args []string) {
 	hubBroadcast(h, fmt.Sprintf("🏨 %s transferred the hub to %s.", oocDisplayName(client), oocDisplayName(target)))
 	sendCMArup()
 	logger.WriteAudit(fmt.Sprintf("HUB | %s transferred hub '%s' to %s", oocDisplayName(client), h.Name(), oocDisplayName(target)))
+}
+
+// hubSaveCode prints a copyable hub configuration code. The server deliberately
+// writes nothing to disk: the GM keeps the code locally and can paste it into
+// /hub load later.
+func hubSaveCode(client *Client) {
+	h := requireHub(client)
+	if h == nil {
+		return
+	}
+	if denyHubManage(client, h) {
+		return
+	}
+	code, err := exportHubCode(h)
+	if err != nil {
+		client.SendServerMessage("Could not build a hub config code: " + err.Error())
+		return
+	}
+	client.SendServerMessage(fmt.Sprintf("Hub config code for %q (copy it somewhere safe; this server stores nothing):", h.Name()))
+	client.SendServerMessage(code)
+	client.SendServerMessage("Restore it anywhere with: /hub load <code>")
+	addToBuffer(client, "CMD", "Saved the hub configuration as a local code.", false)
+	logger.WriteAudit(fmt.Sprintf("HUB | %s exported hub '%s' (id %d)", oocDisplayName(client), h.Name(), h.ID()))
+}
+
+// hubLoadCode restores a hub from a pasted code. Inside a hub the caller
+// manages, it updates that hub; outside one it creates a new personal hub room
+// from the exported layout.
+func hubLoadCode(client *Client, args []string) {
+	if len(args) == 0 {
+		client.SendServerMessage("Usage: /hub load <code>  (get a code from /hub save)")
+		return
+	}
+	exp, err := parseHubExport(strings.Join(args, " "))
+	if err != nil {
+		client.SendServerMessage(err.Error())
+		return
+	}
+	h := hubForArea(client.Area())
+	if h != nil && !canManageHub(client, h) {
+		client.SendServerMessage("Only this hub's GM can load a config into it. Use /gm new first, or run /hub load outside a hub.")
+		return
+	}
+	newlyCreated := false
+	if h == nil {
+		rootName := ""
+		var root hubExportRoom
+		if len(exp.Rooms) > 0 {
+			root = exp.Rooms[0]
+			rootName = strings.TrimSpace(root.Name)
+		}
+		if rootName == "" {
+			rootName = strings.TrimSpace(exp.Name)
+		}
+		newHub, _, errMsg := createPersonalHub(client, rootName, root.Background, root.Doc, root.Description)
+		if newHub == nil && rootName != "" {
+			// The exported root name may now be taken; fall back to the normal
+			// personal-room name and keep the rest of the layout.
+			newHub, _, errMsg = createPersonalHub(client, "", root.Background, root.Doc, root.Description)
+		}
+		if newHub == nil {
+			client.SendServerMessage(errMsg)
+			return
+		}
+		h = newHub
+		newlyCreated = true
+		if errMsg != "" {
+			client.SendServerMessage(errMsg)
+		}
+	}
+	applyHubExportMeta(h, exp)
+	created, updated, skipped := applyHubExportRooms(h, exp)
+	areaTopologyMu.Lock()
+	republishAreaTopologyLocked()
+	areaTopologyMu.Unlock()
+	broadcastHubMusic(h)
+	sendCMArup()
+	hubBroadcast(h, fmt.Sprintf("🏨 %s loaded a saved hub configuration.", oocDisplayName(client)))
+	summary := fmt.Sprintf("Hub config loaded into %q: %d room(s) created, %d updated.", h.Name(), created, updated)
+	if len(skipped) > 0 {
+		summary += " Skipped: " + strings.Join(skipped, "; ")
+	}
+	client.SendServerMessage(summary)
+	if newlyCreated {
+		client.SendServerMessage("A personal hub room was created for it; it will be deleted when its last GM leaves.")
+	}
+	addToBuffer(client, "CMD", "Loaded a hub configuration from a code.", false)
+	logger.WriteAudit(fmt.Sprintf("HUB | %s imported hub '%s' (id %d): %d created, %d updated", oocDisplayName(client), h.Name(), h.ID(), created, updated))
 }
 
 // cmdHubClose collapses the hub after an explicit confirmation.
