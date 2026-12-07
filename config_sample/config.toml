@@ -1607,6 +1607,12 @@ hub_music_max_entries = 200
 # Default: 600 (10 minutes)
 hub_gm_grace_seconds = 600
 
+# Grace period, in seconds, after a GM walks out of all of the hub's rooms
+# before their GM ownership is released. Returning to any room of that hub
+# cancels the timer. Set to 0 to release ownership immediately when they leave.
+# Default: 60
+hub_gm_leave_grace_seconds = 60
+
 # Default for new hubs: hide player counts in the hub's areas from the area
 # list. Toggle per hub with /hub hide on|off. (ARUP is positional over the
 # global area list, so a hidden count is sent as 0 to every viewer.)

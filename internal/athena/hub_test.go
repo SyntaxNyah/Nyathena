@@ -466,6 +466,87 @@ func TestGMCanStepDownAfterLeavingHub(t *testing.T) {
 	}
 }
 
+func TestGMReleasedAfterLeavingHubPresenceGrace(t *testing.T) {
+	gm, _, _, _, _, root, extra := hubTestSetup(t)
+	config.GMGraceSeconds = 3600 // the collapse after release is not under test
+	if got := hubGMLeaveGraceSeconds(); got != 60 {
+		t.Fatalf("default hub_gm_leave_grace_seconds = %d, want 60", got)
+	}
+
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	if h == nil {
+		t.Fatal("setup failed: no hub")
+	}
+	cmdHubArea(gm, []string{"add", "Presence Room"})
+	var mini *area.Area
+	for _, a := range h.Areas() {
+		if a.Name() == "Presence Room" {
+			mini = a
+		}
+	}
+	if mini == nil {
+		t.Fatal("Presence Room missing")
+	}
+	extra.SetCMsAllowed(true)
+
+	pending := func() (uint64, bool) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		e := h.awayTimers[gm.Ipid()]
+		if e == nil {
+			return 0, false
+		}
+		return e.gen, true
+	}
+
+	// Leaving all hub rooms arms the presence timer.
+	if !gm.ChangeArea(extra) {
+		t.Fatal("GM could not leave the hub")
+	}
+	if _, ok := pending(); !ok {
+		t.Fatal("leaving the hub did not arm the presence timer")
+	}
+
+	// Returning to any hub room cancels it.
+	if !gm.ChangeArea(mini) {
+		t.Fatal("GM could not return to the hub")
+	}
+	if _, ok := pending(); ok {
+		t.Fatal("returning to a hub room did not cancel the presence timer")
+	}
+
+	// Another client of the same IPID still inside means the GM is not away.
+	alt := &Client{conn: &captureConn{}, uid: 3, ipid: gm.Ipid(), area: mini, char: -1}
+	clients.AddClient(alt)
+	clients.RegisterUID(alt)
+	if !gm.ChangeArea(extra) {
+		t.Fatal("GM could not leave while a second client stayed inside")
+	}
+	if _, ok := pending(); ok {
+		t.Fatal("presence timer armed even though another client remained inside")
+	}
+
+	// When that last client also leaves, the timer arms; expiry releases the GM.
+	if !alt.ChangeArea(extra) {
+		t.Fatal("second client could not leave the hub")
+	}
+	gen, ok := pending()
+	if !ok {
+		t.Fatal("the last client leaving the hub did not arm the presence timer")
+	}
+	hubGMAwayExpired(h, gm.Ipid(), gen)
+	if h.isGM(gm.Ipid()) {
+		t.Fatal("GM ownership survived the presence grace")
+	}
+	if h.GMCount() != 0 {
+		t.Fatalf("hub still has %d GMs after the presence grace", h.GMCount())
+	}
+	if _, ok := pending(); ok {
+		t.Fatal("presence timer entry survived the release")
+	}
+}
+
 func TestModeratorAlsoLimitedToOneHub(t *testing.T) {
 	gm, _, gmConn, _, _, root, extra := hubTestSetup(t)
 	gm.SetPerms(permissions.PermissionField["BAN"])

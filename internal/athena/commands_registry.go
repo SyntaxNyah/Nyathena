@@ -3840,6 +3840,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						header = "🏨 GM Controller\n" +
 							"A GM is whoever turned a room into a hub with /gm (or created a personal room with /gm new). " +
 							"That room is the hub root; rooms added with /hub area add belong to the same GM, and every hub room is punishment-free while the hub exists. " +
+							"One IPID can own only one hub; leaving all of its rooms for the configured leave grace releases it, and mini-areas inside it stay yours. " +
 							"When the last GM disconnects, is demoted, or steps down, the hub collapses and the added rooms are deleted; personal /gm new rooms are deleted with the hub too.\n" +
 							"Save a layout with /hub save: it prints one HUB1.… code for you to keep locally — the server stores nothing — and /hub load <code> recreates it anywhere (creating a personal hub room if you are not in one).\n\n" + header
 					}

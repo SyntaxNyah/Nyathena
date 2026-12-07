@@ -511,6 +511,7 @@ type HubConfig struct {
 	MaxAreas             int  `toml:"hub_max_areas"`
 	MusicMaxEntries      int  `toml:"hub_music_max_entries"`
 	GMGraceSeconds       int  `toml:"hub_gm_grace_seconds"`
+	GMLeaveGraceSeconds  int  `toml:"hub_gm_leave_grace_seconds"`
 	HidePlayerCounts     bool `toml:"hub_hide_player_counts"`
 	AllowLobbyClaim      bool `toml:"hub_allow_lobby_claim"`
 	ShowHubInAreaList    bool `toml:"hub_show_expand_in_area_list"`
@@ -713,6 +714,7 @@ func DefaultConfig() *Config {
 			MaxAreas:             8,
 			MusicMaxEntries:      200,
 			GMGraceSeconds:       600,
+			GMLeaveGraceSeconds:  60,
 			HidePlayerCounts:     false,
 			AllowLobbyClaim:      false,
 			ShowHubInAreaList:    true,

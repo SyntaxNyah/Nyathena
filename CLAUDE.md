@@ -1356,15 +1356,17 @@ current area is protected). The GM adds rooms with `/hub area add <name>`; added
 rooms are created with `area.NewAreaWithVoiceDefault` (inheriting the root's
 background, iniswap and no-interrupt settings) and appended to the live area
 list. Added rooms are never persisted; when the last GM disconnects (or is
-demoted) the hub collapses and they are deleted. Walking to another room does
-not count as leaving. A `/gm new` root is marked
-`rootEphemeral`: it is deleted with the hub too, so empty GM-less hubs simply
-stop existing. `hub_max_hubs` defaults to 50 and the disconnect grace period
-(`hub_gm_grace_seconds`) defaults to 600 seconds (10 minutes).
+demoted) the hub collapses and they are deleted. Walking out of all the hub's
+rooms starts the presence timer, not an immediate release. A `/gm new` root is
+marked `rootEphemeral`: it is deleted with the hub too, so empty GM-less hubs
+simply stop existing. `hub_max_hubs` defaults to 50, the disconnect/collapse
+grace (`hub_gm_grace_seconds`) defaults to 600 seconds, and the leave-room
+presence grace (`hub_gm_leave_grace_seconds`) defaults to 60 seconds.
 
 **Data model (`internal/athena/hub.go`).** `Hub` holds the root, the ordered room
 list, GM identities (IPIDs, so multiclients and reconnects behave), the hub music
-list + replace flag, hidden-count flag, description and collapse timer.
+list + replace flag, hidden-count flag, description, per-GM leave-room presence
+timers and the collapse timer.
 `hubList`/`hubNextID` are guarded by `hubMu` (control plane only). Hot readers
 never take that lock:
 
@@ -1421,18 +1423,22 @@ cannot walk in and take a CM's room. Punishment-safe (`antipunish` /
 CMs, so they are not treated as protected for hub purposes. Both refusals point
 players at `/gm new`.
 
-**Leaving a hub does not free it.** `onClientAreaChanged` only refreshes the
-music/browse state when a GM walks to another room; GM ownership persists while
-any client of that IPID is online. `hubHandleClientDisconnected` (from
-`clientCleanup`) removes the identity only when no other client of that IPID is
-online anywhere, using `removeHubGM`, which also deletes that IPID's clients'
-CM entries from every hub room so a demoted GM cannot keep using `/cm`. When
-that was the last GM, `scheduleHubCollapse` starts a `hub_gm_grace_seconds` timer
-(default 600s, 0 = immediate) with a warning, and `collapseHub` moves occupants
-out, removes the registry entry, deletes the added rooms (and the root too when
-it is ephemeral), republishes everything (including a fresh `FM` for former
-members) and logs an audit line. A personal root's in-memory log is copied into
-the fallback area on collapse so deleting the room cannot destroy the evidence.
+**Leaving the hub starts a presence timer.** When the last online client of a GM
+identity walks out of all of the hub's rooms, `onClientAreaChanged` arms
+`scheduleHubGMAway` for `hub_gm_leave_grace_seconds` (default 60s, 0 = immediate).
+Any client of that IPID entering any hub room cancels it, and a client of the
+same IPID still inside means it never arms. The timer entry is generation-guarded
+(`Hub.awayTimers`/`awayGen`) so a stale callback cannot fire after a return or a
+re-arm. `hubGMAwayExpired` re-checks that the hub is still registered, the identity
+is still GM, and no client of it is inside, then calls `removeHubGM` (which strips
+the hub-granted CM entries from every hub room), broadcasts, and starts the normal
+`hub_gm_grace_seconds` collapse countdown if that was the last GM. A `/gm new`
+after being released is allowed; owning the hub blocks a second claim only while
+the presence timer is still pending. `hubHandleClientDisconnected` (from
+`clientCleanup`) keeps the GM if another client of the IPID is inside, starts the
+presence timer if the remaining clients are only outside, and releases the GM
+immediately when no client of that IPID remains online. `collapseHub` cancels all
+pending presence and collapse timers.
 
 **Demotion.** `/ungm` with no arguments steps down from the hub the caller is
 standing in, or from the hub they own if they walked out. With arguments, a GM

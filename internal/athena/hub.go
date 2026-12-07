@@ -82,6 +82,16 @@ type Hub struct {
 	collapseAt    time.Time
 	collapseGen   uint64
 	collapseTmr   *time.Timer
+	awayTimers    map[string]*hubAwayTimer
+	awayGen       uint64
+}
+
+// hubAwayTimer is the per-IPID presence timer armed when the last client of a GM
+// identity walks out of the hub's rooms. Returning to any hub room cancels it;
+// if it expires the GM role is released.
+type hubAwayTimer struct {
+	tmr *time.Timer
+	gen uint64
 }
 
 var (
@@ -299,6 +309,7 @@ func (h *Hub) addGM(ipid string) bool {
 	h.publishGMViewLocked()
 	h.mu.Unlock()
 	cancelHubCollapse(h)
+	cancelHubGMAway(h, ipid)
 	return true
 }
 
@@ -322,7 +333,11 @@ func (h *Hub) removeGM(ipid string) bool {
 // through /cm. Every connected client sharing that IPID loses those CM entries.
 // Returns true when the identity was a GM.
 func removeHubGM(h *Hub, ipid string) bool {
-	if h == nil || ipid == "" || !h.removeGM(ipid) {
+	if h == nil || ipid == "" {
+		return false
+	}
+	cancelHubGMAway(h, ipid)
+	if !h.removeGM(ipid) {
 		return false
 	}
 	rooms := h.Areas()
@@ -335,6 +350,116 @@ func removeHubGM(h *Hub, ipid string) bool {
 		}
 	})
 	return true
+}
+
+// hubGMLeaveGraceSeconds returns the configured presence grace: how long a GM
+// may stay out of all of the hub's rooms before the GM role is released.
+func hubGMLeaveGraceSeconds() int {
+	grace := 60
+	if config != nil && config.GMLeaveGraceSeconds >= 0 {
+		grace = config.GMLeaveGraceSeconds
+	}
+	return grace
+}
+
+// hubHasConnectedClientInHub reports whether any online client of ipid is inside
+// h. except is skipped (the disconnecting client, when called from cleanup).
+func hubHasConnectedClientInHub(h *Hub, ipid string, except *Client) bool {
+	if h == nil || ipid == "" {
+		return false
+	}
+	found := false
+	clients.ForEach(func(c *Client) {
+		if found || c == except || c.Uid() == -1 || c.Ipid() != ipid || c.Area() == nil {
+			return
+		}
+		if h.hasArea(c.Area()) {
+			found = true
+		}
+	})
+	return found
+}
+
+// hubGMDisplayName resolves a GM identity to a display name for announcements.
+func hubGMDisplayName(ipid string) string {
+	name := ipid
+	clients.ForEach(func(c *Client) {
+		if c.Uid() != -1 && c.Ipid() == ipid && c.Area() != nil {
+			name = oocDisplayName(c)
+		}
+	})
+	return name
+}
+
+// scheduleHubGMAway arms/re-arms the presence timer for ipid. Repeated calls
+// reset it, and the generation counter stops an older callback from acting.
+func scheduleHubGMAway(h *Hub, ipid string) {
+	if h == nil || ipid == "" {
+		return
+	}
+	grace := hubGMLeaveGraceSeconds()
+	h.mu.Lock()
+	if h.awayTimers == nil {
+		h.awayTimers = map[string]*hubAwayTimer{}
+	}
+	h.awayGen++
+	gen := h.awayGen
+	if old := h.awayTimers[ipid]; old != nil {
+		old.tmr.Stop()
+	}
+	entry := &hubAwayTimer{gen: gen}
+	entry.tmr = time.AfterFunc(time.Duration(grace)*time.Second, func() {
+		hubGMAwayExpired(h, ipid, gen)
+	})
+	h.awayTimers[ipid] = entry
+	h.mu.Unlock()
+}
+
+// cancelHubGMAway stops a pending presence timer (the GM returned or was
+// removed/demoted).
+func cancelHubGMAway(h *Hub, ipid string) {
+	if h == nil || ipid == "" {
+		return
+	}
+	h.mu.Lock()
+	if e := h.awayTimers[ipid]; e != nil {
+		e.tmr.Stop()
+		delete(h.awayTimers, ipid)
+	}
+	h.mu.Unlock()
+}
+
+// hubGMAwayExpired releases a GM who stayed outside all of the hub's rooms for
+// the configured grace. It re-checks both the generation and the presence of a
+// client inside before touching GM state.
+func hubGMAwayExpired(h *Hub, ipid string, gen uint64) {
+	h.mu.Lock()
+	entry := h.awayTimers[ipid]
+	if entry == nil || entry.gen != gen {
+		h.mu.Unlock()
+		return
+	}
+	delete(h.awayTimers, ipid)
+	h.mu.Unlock()
+
+	if !hubRegistered(h) || !h.isGM(ipid) || hubHasConnectedClientInHub(h, ipid, nil) {
+		return
+	}
+	if !removeHubGM(h, ipid) {
+		return
+	}
+	name := hubGMDisplayName(ipid)
+	hubBroadcast(h, fmt.Sprintf("🏨 %s was released as GM after leaving the hub.", name))
+	clients.ForEach(func(c *Client) {
+		if c.Uid() != -1 && c.Ipid() == ipid {
+			c.SendServerMessage(fmt.Sprintf("You are no longer a GM of %q because you left its rooms.", h.Name()))
+		}
+	})
+	logger.WriteAudit(fmt.Sprintf("HUB | %s released from hub '%s' (id %d): away from the hub", name, h.Name(), h.ID()))
+	sendCMArup()
+	if h.GMCount() == 0 {
+		scheduleHubCollapse(h)
+	}
 }
 
 // GMNames resolves the hub's GM identities to display names by finding any
@@ -1033,6 +1158,11 @@ func collapseHub(h *Hub, reason string) {
 		h.collapseTmr.Stop()
 		h.collapseTmr = nil
 	}
+	h.awayGen++
+	for _, e := range h.awayTimers {
+		e.tmr.Stop()
+	}
+	h.awayTimers = nil
 	h.mu.Unlock()
 
 	if deleteRoot {
@@ -1324,10 +1454,20 @@ func (c *Client) onClientAreaChanged(oldArea, newArea *area.Area) {
 	oldHub := hubForArea(oldArea)
 	newHub := hubForArea(newArea)
 	if oldHub != newHub {
-		// Leaving a hub's rooms does NOT drop GM ownership: the hub is theirs
-		// while they are connected, so they cannot claim another hub elsewhere
-		// and their mini-areas stay protected. Only a disconnect (handled in
-		// clientCleanup) releases it.
+		// Leaving the hub's rooms starts a short presence timer instead of
+		// dropping GM ownership immediately. Returning to any of the hub's
+		// rooms cancels it; staying out releases the GM role. Owning a hub
+		// still blocks claiming another one in the meantime.
+		if oldHub != nil && oldHub.isGM(c.Ipid()) {
+			if hubHasConnectedClientInHub(oldHub, c.Ipid(), nil) {
+				cancelHubGMAway(oldHub, c.Ipid())
+			} else {
+				scheduleHubGMAway(oldHub, c.Ipid())
+			}
+		}
+		if newHub != nil && newHub.isGM(c.Ipid()) {
+			cancelHubGMAway(newHub, c.Ipid())
+		}
 		c.SetHubBrowseHubID(0)
 		refreshClientMusic(c)
 	} else if newHub != nil && newHub.hasMusic() {
@@ -1338,12 +1478,10 @@ func (c *Client) onClientAreaChanged(oldArea, newArea *area.Area) {
 	}
 }
 
-// hubHandleClientDisconnected handles a GM actually leaving the server (not
-// merely walking to another area). GM ownership persists while the identity is
-// connected, so a GM can leave their hub and come back without losing it; only
-// when no client of that IPID remains online is the GM removed and the collapse
-// countdown started. Mini-areas are part of the same hub, so this never frees
-// them for someone else to claim while the GM is around.
+// hubHandleClientDisconnected handles a GM leaving the server. If another client
+// of the same IPID is still online inside the hub, GM ownership stays; if the
+// remaining clients are all outside it, the presence timer takes over; if none
+// are online, the GM is released immediately and the collapse countdown starts.
 func hubHandleClientDisconnected(c *Client) {
 	if c == nil || c.Ipid() == "" {
 		return
@@ -1354,11 +1492,16 @@ func hubHandleClientDisconnected(c *Client) {
 			stillOnline = true
 		}
 	})
-	if stillOnline {
-		return
-	}
 	for _, h := range hubListSnapshot() {
 		if !h.isGM(c.Ipid()) {
+			continue
+		}
+		if stillOnline {
+			if hubHasConnectedClientInHub(h, c.Ipid(), c) {
+				cancelHubGMAway(h, c.Ipid())
+			} else {
+				scheduleHubGMAway(h, c.Ipid())
+			}
 			continue
 		}
 		if removeHubGM(h, c.Ipid()) {

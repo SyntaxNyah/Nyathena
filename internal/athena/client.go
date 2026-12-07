@@ -1358,9 +1358,10 @@ func (client *Client) clientCleanup() {
 		// released for reuse at the end of this function.
 		clearPairLinksOnDisconnect(client)
 
-		// A disconnecting GM releases their hub only when no other client of
-		// that IPID is still online; the collapse countdown then starts. Simply
-		// walking out of the hub does not release it.
+		// A disconnecting GM releases their hub when no other client of that
+		// IPID is still online. If another client remains but is outside the
+		// hub, the leave-room presence timer takes over; if one is inside,
+		// ownership stays.
 		if hubEnabled() {
 			hubHandleClientDisconnected(client)
 		}

@@ -221,13 +221,15 @@ prints the GM-controller guide):
 - **GM = CM inside the hub:** a hub GM is treated as a CM in every room of that
   hub, including rooms added later (`/doc`, `/bg`, `/lock`, `/area rename`,
   testimony, etc.).
-- **Collapse:** when the last GM **disconnects** (or is demoted), a
+- **Collapse:** when the last GM **disconnects**, is demoted, or stays outside
+  all of the hub's rooms for `hub_gm_leave_grace_seconds` (default 60 s), a
   `hub_gm_grace_seconds` countdown begins (default 600 s / 10 minutes, `0` =
-  instant) with a warning to the hub. Walking to another room does **not** count
-  as leaving — the hub is still theirs. When the countdown ends, added rooms are
-  deleted, occupants move to the hub root (or to the first area for a personal
-  hub, whose root is deleted too), hub music and punishment immunity end. The GM
-  can cancel it by reconnecting and running `/gm` before it fires.
+  instant) with a warning to the hub. Walking out starts the 60-second presence
+  timer; returning to any hub room cancels it before ownership is released. When
+  the countdown ends, added rooms are deleted, occupants move to the hub root (or
+  to the first area for a personal hub, whose root is deleted too), hub music and
+  punishment immunity end. The GM can cancel it by reconnecting and running `/gm`
+  before it fires.
 - **Personal rooms:** `/gm new` creates a new root room instead of claiming an
   existing area. It is subject to the same anti-hoarding rule, the hub cap
   (`hub_max_hubs`, default 50) and the normal room-name validation, and it is
@@ -238,13 +240,15 @@ prints the GM-controller guide):
   outside a hub. Music URLs in a loaded code are re-checked against `cdns.txt`.
 - **One `/gm` per IPID:** a player — moderators included — can own only one hub
   at a time, no matter how many rooms they walk into. Claiming a second area is
-  refused until they `/ungm` the first; walking out of the hub does **not** free
-  it, only an explicit step-down or a disconnect does (the abandoned hub then has
-  a `hub_gm_grace_seconds` window before it collapses, during which a GM can
-  reclaim it).
+  refused until their GM role is released. Walking out of all the hub's rooms
+  starts `hub_gm_leave_grace_seconds` (default 60 s); returning to any hub room
+  cancels it, while staying out releases the GM role. An explicit `/ungm` or a
+  disconnect releases it immediately. After release the hub enters its normal
+  `hub_gm_grace_seconds` collapse window, during which a GM can reclaim it.
   Every mini-area added inside their hub belongs to that same hub, so they are
   already GM there (and `/gm` there just reports the hub). Multiple clients
-  sharing the IPID share the GM role. Moderators who need to free an identity can
+  sharing the IPID share the GM role and count as present while any of them is
+  inside the hub. Moderators who need to free an identity can
   `/ungm <uid>` or `/hub demote <uid>` from anywhere; that also removes the CM
   rights the hub gave them.
 - **Only no-CM rooms are protected from `/gm`:** a room users cannot `/cm` in
@@ -258,8 +262,8 @@ prints the GM-controller guide):
 Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,
 `/gm`, `/ungm` and `/hub …` do not exist and areas stay classic `/cm` rooms),
 `hub_max_hubs` (default 50), `hub_max_areas`, `hub_music_max_entries`,
-`hub_gm_grace_seconds` (default 600), `hub_hide_player_counts`,
-`hub_allow_lobby_claim`, `hub_show_expand_in_area_list`,
+`hub_gm_grace_seconds` (default 600), `hub_gm_leave_grace_seconds` (default 60),
+`hub_hide_player_counts`, `hub_allow_lobby_claim`, `hub_show_expand_in_area_list`,
 `hub_collapse_announce_seconds`.
 
 ### Discord Bot Integration
