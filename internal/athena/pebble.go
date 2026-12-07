@@ -455,7 +455,7 @@ func registerPebbleCommands() {
 // "pebble". Permission and mode filters are applied per command, so regulars
 // see the full player-facing set while /pebbleset and /grantpebbles remain
 // hidden from them.
-func renderPebbleHelp(client *Client, casinoOn, pebbleOn, accountsOn, voiceOn bool) string {
+func renderPebbleHelp(client *Client, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn bool) string {
 	if !pebbleOn {
 		return "Pebble Mode is not enabled on this server."
 	}
@@ -483,7 +483,7 @@ func renderPebbleHelp(client *Client, casinoOn, pebbleOn, accountsOn, voiceOn bo
 			if !ok {
 				continue
 			}
-			if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn, config != nil && config.MudaeOn()) {
+			if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn) {
 				continue
 			}
 			if !clientCanUseCommand(client, name, cmd) && !cmd.publicHelp {

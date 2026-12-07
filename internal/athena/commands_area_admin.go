@@ -540,7 +540,7 @@ func cmdDoc(client *Client, args []string, _ string) {
 			sendAreaServerMessage(client.Area(), fmt.Sprintf("%v cleared the doc.", client.OOCName()))
 			return
 		} else if len(flags.Args()) != 0 {
-			client.Area().SetDoc(flags.Arg(0))
+			client.Area().SetDoc(strings.Join(flags.Args(), " "))
 			sendAreaServerMessage(client.Area(), fmt.Sprintf("%v updated the doc.", client.OOCName()))
 			return
 		}
@@ -657,7 +657,7 @@ func cmdInvite(client *Client, args []string, _ string) {
 // Handles /kickarea (and its /areakick alias)
 
 func cmdAreaKick(client *Client, args []string, _ string) {
-	if client.Area() == areas[0] {
+	if client.Area() == firstArea() {
 		client.SendServerMessage("Failed to kick: Cannot kick a user from area 0.")
 		return
 	}
@@ -687,7 +687,7 @@ func cmdAreaKick(client *Client, args []string, _ string) {
 		// closes that loophole — they have to be explicitly re-invited (or
 		// the area unlocked) before they can return.
 		originArea.RemoveInvited(c.Uid())
-		c.ChangeArea(areas[0])
+		c.ChangeArea(firstArea())
 		if reason != "" {
 			c.Send(&aolib.BB{Message: fmt.Sprintf("You were kicked from the area: %v", reason)})
 			sendAreaServerMessage(originArea, fmt.Sprintf("%v kicked %v from the area: %v", oocDisplayName(client), oocDisplayName(c), reason))
@@ -725,7 +725,7 @@ func areaBanishmentActive(b area.Banishment, a *area.Area) bool {
 // Handles /areabanish
 
 func cmdAreaBanish(client *Client, args []string, _ string) {
-	if client.Area() == areas[0] {
+	if client.Area() == firstArea() {
 		client.SendServerMessage("Failed to banish: Cannot banish a user from area 0.")
 		return
 	}
@@ -771,7 +771,7 @@ func cmdAreaBanish(client *Client, args []string, _ string) {
 		})
 		originArea.RemoveInvited(c.Uid())
 
-		if !c.ChangeArea(areas[0]) {
+		if !c.ChangeArea(firstArea()) {
 			originArea.Unbanish(ipid)
 			client.SendServerMessage(fmt.Sprintf("Could not move %v to the default area; banishment cancelled.", oocDisplayName(c)))
 			continue
@@ -904,7 +904,7 @@ func cmdLock(client *Client, args []string, _ string) {
 		if client.Area().Lock() == area.LockLocked {
 			client.SendServerMessage("This area is already locked.")
 			return
-		} else if client.Area() == areas[0] {
+		} else if client.Area() == firstArea() {
 			client.SendServerMessage("You cannot lock area 0.")
 			return
 		}
@@ -1048,11 +1048,12 @@ func cmdMove(client *Client, args []string, usage string) {
 		return
 	}
 	areaID, err := strconv.Atoi(flags.Arg(0))
-	if err != nil || areaID < 0 || areaID > len(areas)-1 {
+	list := areaList()
+	if err != nil || areaID < 0 || areaID > len(list)-1 {
 		client.SendServerMessage("Invalid area.")
 		return
 	}
-	wantedArea := areas[areaID]
+	wantedArea := list[areaID]
 
 	if len(*uids) > 0 {
 		if !permissions.HasPermission(client.Perms(), permissions.PermissionField["MOVE_USERS"]) && !clientHasCommandGrant(client, "move") {
@@ -1593,7 +1594,7 @@ func cmdUninvite(client *Client, args []string, _ string) {
 		if client.Area().RemoveInvited(c.Uid()) {
 			if c.Area() == client.Area() && client.Area().Lock() == area.LockLocked && !permissions.HasPermission(c.Perms(), permissions.PermissionField["BYPASS_LOCK"]) {
 				c.SendServerMessage("You were kicked from the area!")
-				c.ChangeArea(areas[0])
+				c.ChangeArea(firstArea())
 			}
 			c.SendServerMessage(fmt.Sprintf("You were uninvited from area %v.", client.Area().Name()))
 			count++
@@ -1673,7 +1674,7 @@ func cmdAdminLock(client *Client, _ []string, _ string) {
 		addToBuffer(client, "CMD", "Lifted the admin-lock.", true)
 		return
 	}
-	if a == areas[0] {
+	if a == firstArea() {
 		client.SendServerMessage("You cannot admin-lock area 0.")
 		return
 	}
@@ -1782,7 +1783,8 @@ func cmdAreaDesc(client *Client, args []string, _ string) {
 		return
 	}
 
-	if !permissions.HasPermission(client.Perms(), permissions.PermissionField["DJ"]) &&
+	if !client.HasCMPermission() &&
+		!permissions.HasPermission(client.Perms(), permissions.PermissionField["DJ"]) &&
 		!permissions.HasPermission(client.Perms(), permissions.PermissionField["MODIFY_AREA"]) &&
 		!clientHasCommandGrant(client, "areadesc") {
 		client.SendServerMessage("You do not have permission to change the area description.")

@@ -143,8 +143,9 @@ func (a *ServerAdapter) GetPlayerByUID(uid int) *bot.PlayerInfo {
 
 // GetAreas returns information about all server areas.
 func (a *ServerAdapter) GetAreas() []bot.AreaInfo {
-	result := make([]bot.AreaInfo, len(areas))
-	for i, ar := range areas {
+	list := areaList()
+	result := make([]bot.AreaInfo, len(list))
+	for i, ar := range list {
 		result[i] = bot.AreaInfo{
 			Index:       i,
 			Name:        ar.Name(),
@@ -159,7 +160,7 @@ func (a *ServerAdapter) GetAreas() []bot.AreaInfo {
 // FindArea finds an area by name.
 func (a *ServerAdapter) FindArea(name string) *bot.AreaInfo {
 	name = strings.ToLower(name)
-	for i, ar := range areas {
+	for i, ar := range areaList() {
 		if strings.EqualFold(ar.Name(), name) {
 			return &bot.AreaInfo{
 				Index:       i,
@@ -481,7 +482,7 @@ func (a *ServerAdapter) ForceMove(uid int, areaName string) error {
 	if discordShieldSpoof(c, "move you") {
 		return nil
 	}
-	for _, ar := range areas {
+	for _, ar := range areaList() {
 		if strings.EqualFold(ar.Name(), areaName) {
 			if !c.ChangeArea(ar) {
 				return fmt.Errorf("could not move player to %s (area may be locked)", areaName)
@@ -496,7 +497,8 @@ func (a *ServerAdapter) ForceMove(uid int, areaName string) error {
 // ClearArea moves all players out of a named area to area 0.
 func (a *ServerAdapter) ClearArea(areaName string) error {
 	var target *area.Area
-	for _, ar := range areas {
+	list := areaList()
+	for _, ar := range list {
 		if strings.EqualFold(ar.Name(), areaName) {
 			target = ar
 			break
@@ -505,10 +507,10 @@ func (a *ServerAdapter) ClearArea(areaName string) error {
 	if target == nil {
 		return fmt.Errorf("area not found: %s", areaName)
 	}
-	if len(areas) == 0 {
+	if len(list) == 0 {
 		return fmt.Errorf("no areas configured")
 	}
-	lobby := areas[0]
+	lobby := list[0]
 	if target == lobby {
 		return fmt.Errorf("cannot clear the default area")
 	}
@@ -526,7 +528,7 @@ func (a *ServerAdapter) ClearArea(areaName string) error {
 
 // LockArea locks a named area.
 func (a *ServerAdapter) LockArea(areaName string) error {
-	for _, ar := range areas {
+	for _, ar := range areaList() {
 		if strings.EqualFold(ar.Name(), areaName) {
 			ar.SetLock(area.LockLocked)
 			// Invite all current players.
@@ -611,7 +613,7 @@ func (a *ServerAdapter) WhitelistAllConnected() (int, error) {
 
 // UnlockArea unlocks a named area.
 func (a *ServerAdapter) UnlockArea(areaName string) error {
-	for _, ar := range areas {
+	for _, ar := range areaList() {
 		if strings.EqualFold(ar.Name(), areaName) {
 			if ar.Lock() == area.LockFree {
 				return fmt.Errorf("area %s is not locked", areaName)
@@ -630,7 +632,7 @@ func (a *ServerAdapter) UnlockArea(areaName string) error {
 // filtered to lines containing the player's IPID.
 func (a *ServerAdapter) GetPlayerLogs(ipid string) []string {
 	var result []string
-	for _, ar := range areas {
+	for _, ar := range areaList() {
 		for _, line := range ar.Buffer() {
 			if strings.Contains(line, ipid) {
 				result = append(result, line)

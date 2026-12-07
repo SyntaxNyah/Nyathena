@@ -38,6 +38,7 @@ type Command struct {
 	accountCmd bool   // when true, command requires the account system (works without EnableCasino so long as EnableAccounts is true)
 	mudaeCmd   bool   // when true, command requires MUDAE
 	voiceCmd   bool   // when true, command is hidden/disabled if EnableVoice is false
+	hubCmd     bool   // when true, command is hidden/disabled if the hub system (EnableHub) is false
 	category   string // help category (e.g. "general", "casino", "punishment")
 	publicHelp bool   // when true, command is listed in /help (and /help <cmd> shows usage) for everyone, even users who lack reqPerms
 }
@@ -3642,6 +3643,46 @@ func initCommands() {
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
 		},
+		"gm": {
+			handler:    cmdGM,
+			minArgs:    0,
+			usage:      gmUsage,
+			desc:       "Claim the area you are standing in as a hub (it becomes the hub's root), list the hub's GMs, or nominate more GMs. Added rooms are yours to manage and punishment-free while the hub exists.",
+			reqPerms:   permissions.PermissionField["NONE"],
+			category:   "hubs",
+			hubCmd:     true,
+			publicHelp: true,
+		},
+		"ungm": {
+			handler:    cmdUngm,
+			minArgs:    0,
+			usage:      "Usage: /ungm [uid1],[uid2]...",
+			desc:       "Step down as a hub GM, or (GM/mod) remove other GMs. When the last GM leaves, the hub collapses and its added rooms are deleted.",
+			reqPerms:   permissions.PermissionField["NONE"],
+			category:   "hubs",
+			hubCmd:     true,
+			publicHelp: true,
+		},
+		"hub": {
+			handler:    cmdHub,
+			minArgs:    0,
+			usage:      hubUsage,
+			desc:       "Hub controller: info, rename, description, rooms, music, hidden counts, moving/ejecting players inside the hub, transferring GM and closing the hub.",
+			reqPerms:   permissions.PermissionField["NONE"],
+			category:   "hubs",
+			hubCmd:     true,
+			publicHelp: true,
+		},
+		"toggle_replace_music": {
+			handler:    cmdToggleReplaceMusic,
+			minArgs:    0,
+			usage:      "Usage: /toggle_replace_music [on|off]",
+			desc:       "KFO-style alias for /hub music replace: make the hub's music list replace, rather than extend, the server music list.",
+			reqPerms:   permissions.PermissionField["NONE"],
+			category:   "hubs",
+			hubCmd:     true,
+			publicHelp: true,
+		},
 	}
 	registerPebbleCommands()
 	registerMudaeCommands()
@@ -3659,6 +3700,7 @@ type helpCategory struct {
 var helpCategoryList = []helpCategory{
 	{"general", "🎮", "General", "Movement, chat, dice, info commands."},
 	{"area", "🏛️", "Area", "Area management — backgrounds, music, locks, polls."},
+	{"hubs", "🏨", "Hubs & GM", "Claim a room as a hub with /gm, expand it into RP rooms, and control its music, rooms and GMs."},
 	{"testimony", "📝", "Testimony", "Testimony recorder — record and replay witness statements."},
 	{"minigames", "🎲", "Mini-games", "Deathroll, Hangman, Hot Potato, Quick Draw, Russian Roulette, Typing Race, giveaways."},
 	{"mafia", "🕵️", "Mafia / Werewolf", "Social-deduction minigame with roles, votes and night actions."},
@@ -3687,14 +3729,14 @@ var helpCategoryList = []helpCategory{
 // (ParseCommand) and for whether /help advertises it.
 func clientCanUseCommand(client *Client, name string, cmd Command) bool {
 	return permissions.HasPermission(client.Perms(), cmd.reqPerms) ||
-		(cmd.reqPerms == permissions.PermissionField["CM"] && client.Area().HasCM(client.Uid())) ||
+		(cmd.reqPerms == permissions.PermissionField["CM"] && (client.Area().HasCM(client.Uid()) || clientIsHubGM(client))) ||
 		(cmd.reqPerms == permissions.PermissionField["DJ"] && client.HasCMPermission()) ||
 		clientHasCommandGrant(client, name)
 }
 
 // commandModeAllowed applies the server-wide feature gates for a command.
 // Centralising the checks keeps runtime dispatch and /help visibility in sync.
-func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, mudaeOn bool) bool {
+func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn bool) bool {
 	if cmd.casinoCmd && !casinoOn {
 		return false
 	}
@@ -3717,6 +3759,9 @@ func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, mu
 	if cmd.voiceCmd && !voiceOn {
 		return false
 	}
+	if cmd.hubCmd && !hubOn {
+		return false
+	}
 	return true
 }
 
@@ -3729,6 +3774,7 @@ func ParseCommand(client *Client, command string, args []string) {
 	accountsEnabled := config != nil && (config.CasinoOn() || config.EnableAccounts)
 	voiceEnabledNow := config != nil && config.EnableVoice
 	mudaeEnabledNow := config != nil && config.MudaeOn()
+	hubEnabledNow := config != nil && config.EnableHub
 
 	if command == "help" {
 		// /help mudae [page] uses a dedicated paginated renderer. Handle it
@@ -3750,6 +3796,12 @@ func ParseCommand(client *Client, command string, args []string) {
 		// /help <category|command> — drill down into a category or show command usage
 		if len(args) == 1 {
 			cmdName := strings.ToLower(args[0])
+			// /help hubs is the category's advertised name; /help gm is the
+			// hub-controller guide; /help hub is accepted as a shorthand.
+			gmGuide := cmdName == "gm"
+			if cmdName == "gm" || cmdName == "hub" {
+				cmdName = "hubs"
+			}
 
 			// Check if it's a known category first
 			for _, cat := range helpCategoryList {
@@ -3763,7 +3815,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						return
 					}
 					if cat.name == "pebble" {
-						client.SendServerMessage(renderPebbleHelp(client, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow))
+						client.SendServerMessage(renderPebbleHelp(client, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow))
 						return
 					}
 					var lines []string
@@ -3771,7 +3823,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						if cmd.category != cat.name {
 							continue
 						}
-						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
+						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
 							continue
 						}
 						if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {
@@ -3784,6 +3836,12 @@ func ParseCommand(client *Client, command string, args []string) {
 					}
 					sort.Strings(lines)
 					header := fmt.Sprintf("%v %v Commands\n%v\n\n", cat.emoji, cat.title, cat.desc)
+					if cat.name == "hubs" && gmGuide {
+						header = "🏨 GM Controller\n" +
+							"A GM is whoever turned a room into a hub with /gm. That room is the hub root; " +
+							"rooms added with /hub area add belong to the same GM, and every hub room is punishment-free while the hub exists. " +
+							"When the last GM leaves, the hub collapses and the added rooms are deleted.\n\n" + header
+					}
 					client.SendServerMessage(header + strings.Join(lines, "\n") + "\n\nFor detailed usage on any command: /<command> -h")
 					return
 				}
@@ -3791,7 +3849,7 @@ func ParseCommand(client *Client, command string, args []string) {
 
 			// Not a category — try to look up as a specific command
 			cmd, exists := Commands[cmdName]
-			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
+			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
 				if clientCanUseCommand(client, cmdName, cmd) || cmd.publicHelp {
 					client.SendServerMessage(cmd.usage)
 				} else {
@@ -3835,7 +3893,7 @@ func ParseCommand(client *Client, command string, args []string) {
 				if cmd.category != cat.name {
 					continue
 				}
-				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, mudaeEnabledNow) {
+				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
 					continue
 				}
 				if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {

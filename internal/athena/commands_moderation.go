@@ -814,7 +814,7 @@ func cmdPlayers(client *Client, args []string, _ string) {
 	type areaClients struct {
 		list []*Client
 	}
-	grouped := make(map[*area.Area]*areaClients, len(areas))
+	grouped := make(map[*area.Area]*areaClients, areaListLen())
 	clients.ForEach(func(c *Client) {
 		a := c.Area()
 		if !*all && a != targetArea {
@@ -912,7 +912,7 @@ func cmdPlayers(client *Client, args []string, _ string) {
 		// their own area (privacy rule — handled by sameArea in printArea).
 		shown := 0
 		hiddenAreas := 0
-		for _, a := range areas {
+		for _, a := range areaList() {
 			ac := grouped[a]
 			if ac == nil || len(ac.list) == 0 {
 				hiddenAreas++
@@ -1239,14 +1239,15 @@ func cmdJail(client *Client, args []string, usage string) {
 
 	// Optional area argument: /jail <uid> <area_id> [-d ...] [-r ...]
 	jailAreaID := -1
+	jailAreas := areaList()
 	if flags.NArg() >= 2 {
 		id, err := strconv.Atoi(flags.Arg(1))
 		if err != nil {
 			client.SendServerMessage("Invalid area ID: must be a number.")
 			return
 		}
-		if id < 0 || id >= len(areas) {
-			client.SendServerMessage(fmt.Sprintf("Area ID %d is out of range (0–%d).", id, len(areas)-1))
+		if id < 0 || id >= len(jailAreas) {
+			client.SendServerMessage(fmt.Sprintf("Area ID %d is out of range (0–%d).", id, len(jailAreas)-1))
 			return
 		}
 		jailAreaID = id
@@ -1285,7 +1286,7 @@ func cmdJail(client *Client, args []string, usage string) {
 			oocDisplayName(client), outcome))
 		areaName := target.Area().Name()
 		if jailAreaID >= 0 {
-			areaName = areas[jailAreaID].Name()
+			areaName = jailAreas[jailAreaID].Name()
 		}
 		client.SendServerMessage(fmt.Sprintf("Jailed [%v] %v in %v.", uid, target.OOCName(), areaName))
 		addToBuffer(client, "CMD", fmt.Sprintf("Jailed [%v] %v in %v (shielded).", uid, target.OOCName(), areaName), false)
@@ -1295,7 +1296,7 @@ func cmdJail(client *Client, args []string, usage string) {
 	// Force-move the target to the jail area first (before setting jailed state so
 	// any existing jail doesn't block the move), then apply the jail.
 	if jailAreaID >= 0 {
-		target.forceChangeArea(areas[jailAreaID])
+		target.forceChangeArea(jailAreas[jailAreaID])
 	}
 
 	target.SetJailedUntil(jailUntil)
@@ -1306,7 +1307,7 @@ func cmdJail(client *Client, args []string, usage string) {
 
 	var areaName string
 	if jailAreaID >= 0 {
-		areaName = areas[jailAreaID].Name()
+		areaName = jailAreas[jailAreaID].Name()
 	} else {
 		areaName = target.Area().Name()
 	}

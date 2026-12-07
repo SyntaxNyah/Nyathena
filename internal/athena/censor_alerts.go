@@ -65,8 +65,8 @@ func alertCensorTrip(offender *Client, source, matched, text, outcome string) {
 	if a := offender.Area(); a != nil {
 		areaName = a.Name()
 	}
-	msg := fmt.Sprintf("%s (UID %d, IPID %s) tripped the %s censor in %s — matched %q. %s\nText: %q\n%s",
-		oocDisplayName(offender), offender.Uid(), offender.Ipid(), source, areaName, matched, outcome, text, censorAlertHint)
+	msg := fmt.Sprintf("%s (UID %d, IPID %s) tripped the %s censor in %s%s — matched %q. %s\nText: %q\n%s",
+		oocDisplayName(offender), offender.Uid(), offender.Ipid(), source, areaName, hubSuffix(offender.Area()), matched, outcome, text, censorAlertHint)
 	out := &aolib.CTToClient{Name: "[CENSOR]", Message: msg, IsFromServer: true}
 	clients.ForEach(func(c *Client) {
 		if !permissions.HasPermission(c.Perms(), permissions.PermissionField["MOD_CHAT"]) {

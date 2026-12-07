@@ -251,7 +251,7 @@ func buildSectionRecentBans() string {
 
 func buildSectionServerStats() string {
 	count := clients.Count()
-	return fmt.Sprintf("📊 SERVER STATS\n  Currently online: %d player(s)\n  Areas available: %d", count, len(areas))
+	return fmt.Sprintf("📊 SERVER STATS\n  Currently online: %d player(s)\n  Areas available: %d", count, areaListLen())
 }
 
 func buildSectionWeather() string {
@@ -289,7 +289,8 @@ func buildSectionAreaHighlight() string {
 	// Pick the area with the most players, or a random one if empty.
 	bestName := ""
 	bestCount := 0
-	for _, a := range areas {
+	list := areaList()
+	for _, a := range list {
 		n := a.PlayerCount()
 		if n > bestCount {
 			bestCount = n
@@ -297,8 +298,8 @@ func buildSectionAreaHighlight() string {
 		}
 	}
 	if bestName == "" || bestCount == 0 {
-		if len(areas) > 0 {
-			bestName = areas[rand.Intn(len(areas))].Name()
+		if len(list) > 0 {
+			bestName = list[rand.Intn(len(list))].Name()
 		} else {
 			return ""
 		}

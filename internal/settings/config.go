@@ -39,6 +39,7 @@ type Config struct {
 	DiscordConfig `toml:"Discord"`
 	VoiceConfig   `toml:"Voice"`
 	MudaeConfig   `toml:"Mudae"`
+	HubConfig     `toml:"Hubs"`
 }
 
 type ServerConfig struct {
@@ -499,6 +500,23 @@ func DefaultMudaeConfig() MudaeConfig {
 	}
 }
 
+// HubConfig controls the optional hub system: a player runs /gm in an area to
+// claim it as a hub, then expands it with sub-areas via /hub area add. Hubs are
+// ephemeral (never persisted) and collapse when their last GM disappears.
+// Disabled by default, which leaves /gm and every /hub command unavailable and
+// keeps the classic /cm flow untouched.
+type HubConfig struct {
+	EnableHub            bool `toml:"enable_hub"`
+	MaxHubs              int  `toml:"hub_max_hubs"`
+	MaxAreas             int  `toml:"hub_max_areas"`
+	MusicMaxEntries      int  `toml:"hub_music_max_entries"`
+	GMGraceSeconds       int  `toml:"hub_gm_grace_seconds"`
+	HidePlayerCounts     bool `toml:"hub_hide_player_counts"`
+	AllowLobbyClaim      bool `toml:"hub_allow_lobby_claim"`
+	ShowHubInAreaList    bool `toml:"hub_show_expand_in_area_list"`
+	CollapseAnnounceSecs int  `toml:"hub_collapse_announce_seconds"`
+}
+
 // Returns a default configuration.
 func defaultConfig() *Config {
 	return DefaultConfig()
@@ -689,6 +707,17 @@ func DefaultConfig() *Config {
 			NewIPIDVoiceCooldown:    30,
 		},
 		DefaultMudaeConfig(),
+		HubConfig{
+			EnableHub:            false,
+			MaxHubs:              8,
+			MaxAreas:             8,
+			MusicMaxEntries:      200,
+			GMGraceSeconds:       120,
+			HidePlayerCounts:     false,
+			AllowLobbyClaim:      false,
+			ShowHubInAreaList:    true,
+			CollapseAnnounceSecs: 10,
+		},
 	}
 }
 

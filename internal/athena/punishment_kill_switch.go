@@ -50,5 +50,8 @@ func punishmentsSystemDisabled(client *Client) bool {
 // Area.PunishmentSafe() — directly, or via punishmentSafeBlocked — also
 // honors the console override for free.
 func punishmentSafeArea(a *area.Area) bool {
-	return punishmentsGloballyDisabled.Load() || a.PunishmentSafe()
+	// Hub areas are unconditionally punishment-free while the hub exists. The
+	// hub lookup is an atomic snapshot read (hub.go), deliberately placed
+	// before the area mutex.
+	return punishmentsGloballyDisabled.Load() || hubForArea(a) != nil || a.PunishmentSafe()
 }

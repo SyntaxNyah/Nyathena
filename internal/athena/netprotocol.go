@@ -34,7 +34,6 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
-	"github.com/MangosArentLiterature/Athena/internal/sliceutil"
 	"github.com/MangosArentLiterature/Athena/internal/webhook"
 )
 
@@ -166,17 +165,33 @@ func pktId(client *Client, p *aolib.Packet) {
 		MaxPlayers:        config.MaxPlayers,
 		ServerDescription: GetServerDesc(),
 	})
-	client.Send(&aolib.FL{Features: []string{
-		"noencryption", "yellowtext", "prezoom", "flipping", "customobjections",
-		"fastloading", "deskmod", "evidence", "cccc_ic_support", "arup", "casing_alerts",
-		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
-		"expanded_desk_mods", "auth_packet", "grouppair",
-	}})
+	sendFeatureList(client, hubArupAllowed())
 
 	if config.AssetURL != "" {
 		client.Send(&aolib.ASS{AssetUrl: config.AssetURL})
 	}
 	sendVoiceCaps(client)
+}
+
+// serverFeatures returns the server→client FL feature list. arup is positional
+// over the global area list, so it is withheld whenever an expanded hub makes a
+// client's own FA list diverge from that order (see hubArupAllowed).
+func serverFeatures(withArup bool) []string {
+	features := []string{
+		"noencryption", "yellowtext", "prezoom", "flipping", "customobjections",
+		"fastloading", "deskmod", "evidence", "cccc_ic_support", "casing_alerts",
+		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
+		"expanded_desk_mods", "auth_packet", "grouppair",
+	}
+	if withArup {
+		features = append(features, "arup")
+	}
+	return features
+}
+
+// sendFeatureList sends one client the server's FL capability list.
+func sendFeatureList(c *Client, withArup bool) {
+	c.Send(&aolib.FL{Features: serverFeatures(withArup)})
 }
 
 // Handles FL#... (client→server capability advertisement). The client sends its
@@ -217,7 +232,7 @@ func pktResCount(client *Client, _ *aolib.Packet) {
 	client.joining = true // This simply exists to prevent skipping the askchaa#% packet and bypassing the player count check.
 	client.Send(&aolib.SI{
 		CharCount: len(getCharacters()),
-		EviCount:  len(areas[0].Evidence()),
+		EviCount:  len(firstAreaEvidence()),
 		MusCount:  len(getMusicList()),
 	})
 }
@@ -249,8 +264,9 @@ func pktReqAM(client *Client, _ *aolib.Packet) {
 			client.sendPrebuilt(cached)
 			return
 		}
-		items := make([]string, 0, len(areas)+len(getMusicList()))
-		for _, a := range areas {
+		areasNow := areaList()
+		items := make([]string, 0, len(areasNow)+len(getMusicList()))
+		for _, a := range areasNow {
 			items = append(items, a.Name())
 		}
 		for _, m := range getMusicList() {
@@ -282,14 +298,18 @@ func pktReqDone(client *Client, _ *aolib.Packet) {
 	client.lastPingNano.Store(time.Now().UnixNano()) // seed so the ping timeout window starts from join time
 	players.AddPlayer()
 	requestPlayerCountAdvertise()
-	client.JoinArea(areas[0])
+	lobby := firstArea()
+	if lobby == nil {
+		return
+	}
+	client.JoinArea(lobby)
 	client.Send(&aolib.DONE{})
 	// Send BN after DONE so WebAO's viewport is fully initialized before the
 	// background and desk-overlay images are loaded.  Akashi follows the same
 	// ordering: HP / FA → DONE → BN.  Sending BN before DONE caused desk
 	// images to load against an unrendered viewport, leaving desks invisible
 	// on WebAO even when deskmod indicated they should be shown.
-	client.Send(&aolib.BN{Background: areas[0].Background()})
+	client.Send(&aolib.BN{Background: lobby.Background()})
 	// Re-emit VS_CAPS at the end of the join handshake.  pktId already sends
 	// it once during the early ID phase, but some clients (notably webAO,
 	// which builds its voice subsystem after SI/SC/SM/DONE) ignore packets
@@ -1357,6 +1377,13 @@ func pktAM(client *Client, p *aolib.Packet) {
 
 	decodedSong := decode(mc.Name)
 
+	// Hub browser: an MC click on the expander/back control is consumed here,
+	// before any music or area-name matching. Real room names inside the
+	// temporary list fall through to the normal area-change path below.
+	if client.handleHubListClick(decodedSong) {
+		return
+	}
+
 	// /musicban gate. The check only applies to actual music plays (jukebox
 	// entries or streaming URLs) — area-change MC packets fall through to the
 	// areaNames branch further down, which we intentionally do NOT block (a
@@ -1364,7 +1391,7 @@ func pktAM(client *Client, p *aolib.Packet) {
 	// In areas with fewer than musicBanQuietAreaThreshold players the ban is
 	// bypassed so banned players can still set the mood in quiet rooms.
 	if !permissions.IsModerator(client.Perms()) && isMusicBanned(client.Ipid()) {
-		if isMusicURL(decodedSong) || sliceutil.ContainsString(getMusicList(), decodedSong) {
+		if isMusicURL(decodedSong) || clientMusicContains(client, decodedSong) {
 			if client.Area().PlayerCount() >= musicBanQuietAreaThreshold {
 				client.SendServerMessage(fmt.Sprintf(
 					"You are music-banned. (In areas with fewer than %d people you may still play music.)",
@@ -1381,7 +1408,7 @@ func pktAM(client *Client, p *aolib.Packet) {
 	// still be able to do while they work the question out. The atomic load
 	// comes first so a verified client never pays for the music-list scan.
 	if client.awaitingCaptcha.Load() &&
-		(isMusicURL(decodedSong) || sliceutil.ContainsString(getMusicList(), decodedSong)) {
+		(isMusicURL(decodedSong) || clientMusicContains(client, decodedSong)) {
 		if client.joinCaptchaBlocked("change the music") {
 			return
 		}
@@ -1417,7 +1444,7 @@ func pktAM(client *Client, p *aolib.Packet) {
 		})
 		return
 	}
-	if sliceutil.ContainsString(getMusicList(), decodedSong) {
+	if clientMusicContains(client, decodedSong) {
 		if !client.CanChangeMusic() {
 			client.SendServerMessage("You are not allowed to change the music in this area.")
 			return
@@ -1444,7 +1471,7 @@ func pktAM(client *Client, p *aolib.Packet) {
 		if decodedSong == client.Area().Name() {
 			return
 		}
-		for _, a := range areas {
+		for _, a := range areaList() {
 			if a.Name() == decodedSong {
 				// A leashed dog may only move to its master's area. Forced
 				// moves (moderation, vote kicks) do not pass through here.
@@ -1896,8 +1923,8 @@ func pktModcall(client *Client, p *aolib.Packet) {
 	if client.Area().LogSilenced() {
 		return
 	}
-	modcallMsg := fmt.Sprintf("MODCALL\n----------\nArea: %v\nUser: [%v] %v\nShowname: %v\nOOC Name: %v\nIPID: %v\nReason: %v",
-		client.Area().Name(), client.Uid(), client.CurrentCharacter(), client.EffectiveShowname(), client.OOCName(), client.Ipid(), zz.Reason)
+	modcallMsg := fmt.Sprintf("MODCALL\n----------\nArea: %v%v\nUser: [%v] %v\nShowname: %v\nOOC Name: %v\nIPID: %v\nReason: %v",
+		client.Area().Name(), hubSuffix(client.Area()), client.Uid(), client.CurrentCharacter(), client.EffectiveShowname(), client.OOCName(), client.Ipid(), zz.Reason)
 	out := &aolib.ZZToClient{Reason: modcallMsg}
 	clients.ForEach(func(c *Client) {
 		if c.Authenticated() && permissions.IsModerator(c.Perms()) {
@@ -1905,7 +1932,7 @@ func pktModcall(client *Client, p *aolib.Packet) {
 		}
 	})
 	if enableDiscord {
-		err := webhook.PostModcall(client.CurrentCharacter(), client.EffectiveShowname(), client.OOCName(), client.Ipid(), client.Area().Name(), zz.Reason, client.Uid())
+		err := webhook.PostModcall(client.CurrentCharacter(), client.EffectiveShowname(), client.OOCName(), client.Ipid(), client.Area().Name(), hubLabel(client.Area()), zz.Reason, client.Uid())
 		if err != nil {
 			logger.LogError(err.Error())
 		}

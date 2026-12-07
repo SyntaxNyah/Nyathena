@@ -140,7 +140,7 @@ func sendGlobalEventMessage(message string) {
 // player and Pebble events enabled.
 func eligibleWorldEventAreas() []*area.Area {
 	var eligible []*area.Area
-	for _, a := range areas {
+	for _, a := range areaList() {
 		if a == nil {
 			continue
 		}

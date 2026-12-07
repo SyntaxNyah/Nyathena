@@ -426,7 +426,7 @@ func cmdSilencebell(client *Client, args []string, usage string) {
 	if punishmentsSystemDisabled(client) {
 		return
 	}
-	if a.PunishmentSafe() {
+	if punishmentSafeArea(a) {
 		client.SendServerMessage("This area is punishment-safe; a silence bell cannot be armed here.")
 		return
 	}

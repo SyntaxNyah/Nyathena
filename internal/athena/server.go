@@ -84,8 +84,15 @@ var (
 	// behind atomic.Pointers in livereload.go. Read them via the get* accessors
 	// (getCharacters(), getMusicList(), getCDNs(), …) instead of as plain
 	// globals, so a runtime swap never races a reader.
+	// areas is the live area list. It is replaced wholesale (copy-on-write)
+	// when a hub adds or removes a room, so readers must go through areaList()
+	// instead of touching the global directly. The backing array is never
+	// mutated in place: writers build a new slice and swap the header under
+	// areaStoreMu. Tests may still assign the bare slice when no concurrency
+	// is involved.
+	areaStoreMu    sync.RWMutex
 	areas          []*area.Area
-	areaIndexMap   map[*area.Area]int // pre-computed index lookup for O(1) getAreaIndex
+	areaIndexMap   map[*area.Area]int // rebuilt with every areaStore publish for O(1) getAreaIndex
 	roles          []permissions.Role
 	uids           *uidmanager.UidManager
 	players        playercount.PlayerCount
@@ -579,9 +586,8 @@ func NewServer(conf *settings.Config) (*Server, error) {
 	setParrotList(s.parrot)
 	setEightBall(s.eightBall)
 	setCDNs(s.cdns)
-	areas = s.areas
 	setAreaNames(s.areaNames)
-	areaIndexMap = s.areaIndexMap
+	setAreaList(s.areas)
 	roles = s.roles
 	uids = s.uids
 	enableDiscord = s.enableDiscord
@@ -1088,12 +1094,72 @@ func addToBuffer(client *Client, action string, message string, audit bool) {
 	}
 }
 
-// getAreaIndex returns the index of a given area in the areas slice.
-// All areas come from the global slice initialised at startup, so the map
-// always contains every valid *Area pointer.  A missing key returns 0,
-// which matches the historic fallback behaviour.
+// areaList returns the current area list snapshot. The returned slice and its
+// backing array are immutable: hub room changes publish a new slice rather than
+// mutating this one, so callers may iterate it without holding a lock.
+func areaList() []*area.Area {
+	areaStoreMu.RLock()
+	list := areas
+	areaStoreMu.RUnlock()
+	return list
+}
+
+// areaListLen is a nil-safe areaList length for call sites that only need the
+// count.
+func areaListLen() int { return len(areaList()) }
+
+// firstArea returns the server's first configured area (the default spawn),
+// or nil before startup wiring has published a list.
+func firstArea() *area.Area {
+	if list := areaList(); len(list) > 0 {
+		return list[0]
+	}
+	return nil
+}
+
+// setAreaList publishes a new area slice and rebuilds the area→index lookup in
+// the same critical section, so no reader can observe a list and an index map
+// that disagree. Callers must build the slice themselves (copy-on-write); the
+// published backing array must never be mutated afterwards.
+func setAreaList(list []*area.Area) {
+	idx := make(map[*area.Area]int, len(list))
+	for i, a := range list {
+		idx[a] = i
+	}
+	areaStoreMu.Lock()
+	areas = list
+	areaIndexMap = idx
+	areaStoreMu.Unlock()
+}
+
+// firstAreaEvidence returns the evidence list of the server's first area, or
+// nil before startup wiring has published a list.
+func firstAreaEvidence() []string {
+	if a := firstArea(); a != nil {
+		return a.Evidence()
+	}
+	return nil
+}
+
+// getAreaIndex returns the index of a given area in the published area list.
+// Unknown areas fall back to a linear scan of the current snapshot (rather than
+// the historic zero) so a hub room added between two publishes still resolves
+// correctly instead of pointing at the lobby.
 func getAreaIndex(a *area.Area) int {
-	return areaIndexMap[a]
+	areaStoreMu.RLock()
+	idx := areaIndexMap
+	if i, ok := idx[a]; ok {
+		areaStoreMu.RUnlock()
+		return i
+	}
+	list := areas
+	areaStoreMu.RUnlock()
+	for i, candidate := range list {
+		if candidate == a {
+			return i
+		}
+	}
+	return 0
 }
 
 // sendPlayerListToClient sends PR and PU packets for all currently joined players to a new client.
@@ -1206,8 +1272,13 @@ func sendModIPIDsToClient(newClient *Client) {
 // playerCountArupData returns the visible player count for every area. The
 // slice is rebuilt per ARUP because the counts change on join/leave/area move.
 func playerCountArupData() []string {
-	counts := make([]string, 0, len(areas))
-	for _, a := range areas {
+	list := areaList()
+	counts := make([]string, 0, len(list))
+	for _, a := range list {
+		if h := hubForArea(a); h != nil && h.HideCounts() {
+			counts = append(counts, "0")
+			continue
+		}
 		counts = append(counts, strconv.Itoa(a.VisiblePlayerCount()))
 	}
 	return counts
@@ -1249,14 +1320,16 @@ func sendPlayerArup() {
 
 // cmArupData builds the per-area case-manager display list.
 func cmArupData() []string {
-	returnL := make([]string, 0, len(areas))
-	for _, a := range areas {
+	list := areaList()
+	returnL := make([]string, 0, len(list))
+	for _, a := range list {
 		cmUIDs := a.CMs()
-		if len(cmUIDs) == 0 {
+		gmEntries := hubGMDisplays(a)
+		if len(cmUIDs) == 0 && len(gmEntries) == 0 {
 			returnL = append(returnL, "FREE")
 			continue
 		}
-		cms := make([]string, 0, len(cmUIDs))
+		cms := make([]string, 0, len(cmUIDs)+len(gmEntries))
 		for _, u := range cmUIDs {
 			c, err := getClientByUid(u)
 			if err != nil {
@@ -1264,6 +1337,7 @@ func cmArupData() []string {
 			}
 			cms = append(cms, fmt.Sprintf("%v (%v)", c.CurrentCharacter(), u))
 		}
+		cms = append(cms, gmEntries...)
 		returnL = append(returnL, strings.Join(cms, ", "))
 	}
 	return returnL
@@ -1281,8 +1355,9 @@ func sendCMArupTo(client *Client) {
 
 // statusArupData builds the per-area status list.
 func statusArupData() []string {
-	statuses := make([]string, 0, len(areas))
-	for _, a := range areas {
+	list := areaList()
+	statuses := make([]string, 0, len(list))
+	for _, a := range list {
 		statuses = append(statuses, a.Status().String())
 	}
 	return statuses
@@ -1328,8 +1403,9 @@ func areaLockDisplay(a *area.Area) area.Lock {
 
 // lockArupData builds the per-area lock display list.
 func lockArupData() []string {
-	locks := make([]string, 0, len(areas))
-	for _, a := range areas {
+	list := areaList()
+	locks := make([]string, 0, len(list))
+	for _, a := range list {
 		locks = append(locks, areaLockDisplay(a).String())
 	}
 	return locks

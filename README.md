@@ -153,6 +153,75 @@ sync completes.
 
 Full reference: `docs/MUDAE.md`. In-game: `/help mudae`.
 
+### Hubs & the GM Controller (`enable_hub = true`)
+
+A hub is a player-run cluster of RP rooms built on top of an ordinary area.
+There is no `/hub create`: a player runs **`/gm`** while standing in a room, and
+*that room becomes the hub's root*. The GM expands it with
+**`/hub area add <name>`**, and every added room is automatically GM-controlled
+and **punishment-free** for as long as the hub exists. Hubs are never saved to
+disk; when the last GM leaves or disconnects, the hub collapses and its added
+rooms are deleted.
+
+Expansion is server-side only, so it works on desktop AO2 2.8+ and WebAO with no
+client changes: once a hub has more than one room, the area list shows a single
+`🌍[H…]` entry; clicking it swaps that client's `FA` list to the hub's rooms
+(with a back entry) and disables the `arup` feature while it is open. Clicking a
+room moves you there. Players standing inside the hub always see its rooms
+listed flat. The `FM` packet is used to replace/extend each member's music list
+(see `/hub music replace`), and `FL` is re-sent to keep `arup` index alignment.
+
+**GM controls** (all under the dedicated `/help hubs` category; `/help gm`
+prints the GM-controller guide):
+
+| Command | Effect |
+|---------|--------|
+| `/gm` | Turn the room you are in into a hub and become its GM. In an existing hub: report the GM(s), or reclaim it during the collapse grace window. |
+| `/gm <uid1>,<uid2>…` / `/gm *` | Nominate additional GMs (must already be inside the hub; `*` = all of your own clients). |
+| `/ungm` | Step down, or (GM/mod) remove other GMs. The last GM leaving starts the collapse countdown. |
+| `/hub` | Hub card: name, GM(s), root room, room/player counts, music mode, description. |
+| `/hub list` | Every active hub with its rooms, players and GM(s). |
+| `/hub rename <name>` | Rename the hub (same censor and reserved-character rules as area names). |
+| `/hub desc [-c] [text]` | Set/clear the hub description shown in `/hub`. |
+| `/hub areas` | List the hub's rooms with their `#` indexes and player counts. |
+| `/hub area add <name>` | Add an RP room (cap: `hub_max_areas`, default 8). |
+| `/hub area remove <#\|name>` | Delete an added room; everyone inside is moved to the root. |
+| `/hub area rename <#\|name> <new name>` | Rename an added room (the root keeps `/area rename`). |
+| `/hub music list \| add <track\|url> \| remove <#\|name> \| clear` | Manage the hub's own music list. URLs must be on the `cdns.txt` whitelist (File Garden etc. work). |
+| `/hub music replace [on\|off]` | Make the hub list **replace** the server list instead of appending to it. Alias: `/toggle_replace_music` (KFO parity). Each change re-sends `FM` to every member. |
+| `/hub music refresh` | Re-send the hub's effective music list to its members. |
+| `/hub hide <on\|off>` | Hide the hub rooms' player counts in the area list. |
+| `/hub move <uid> <room>` | Move a player **between this hub's rooms only**. A target outside the hub, or a destination outside it, is refused. |
+| `/hub eject <uid>` | Move a player out of the hub's added rooms, back to the root. |
+| `/hub transfer <uid>` | Hand GM ownership to another player inside the hub. |
+| `/hub close confirm` | Collapse the hub now (added rooms are deleted, occupants move to the root). |
+
+**Behaviour notes**
+
+- **Punishment-free:** every area owned by a live hub is treated exactly like
+  an `antipunish = true` area — no punishment-system effect (text effects, dere
+  archetypes, curses, traps, `/stack`, `/charcurse`, `/leash`, …) can be applied
+  to a player standing there. Real moderation (`/ban`, `/mute`, `/kick`) still
+  works. The immunity ends the moment the hub collapses.
+- **Moderation visibility:** modcalls and censor-trip alerts show both the area
+  and the hub (`Area: Blue Archive (hub: Koharu's Hub)`), and the Discord
+  modcall embed gains a `Hub` field.
+- **GM = CM inside the hub:** a hub GM is treated as a CM in every room of that
+  hub, including rooms added later (`/doc`, `/bg`, `/lock`, `/area rename`,
+  testimony, etc.).
+- **Collapse:** last GM leaves/disconnects → `hub_gm_grace_seconds` countdown
+  (default 120 s, `0` = instant) with a warning to the hub → added rooms are
+  deleted, occupants move to the root, hub music and punishment immunity end.
+  A GM can cancel the countdown by returning and running `/gm`.
+- **Anti-hoarding:** one identity (IPID) may be GM of only one hub at a time;
+  moderators are exempt.
+- The lobby (area 0) cannot be claimed unless `hub_allow_lobby_claim = true`.
+
+Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,
+`/gm`, `/ungm` and `/hub …` do not exist and areas stay classic `/cm` rooms),
+`hub_max_hubs`, `hub_max_areas`, `hub_music_max_entries`,
+`hub_gm_grace_seconds`, `hub_hide_player_counts`, `hub_allow_lobby_claim`,
+`hub_show_expand_in_area_list`, `hub_collapse_announce_seconds`.
 
 ### Discord Bot Integration
 

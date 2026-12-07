@@ -767,6 +767,15 @@ func cmdLeash(client *Client, args []string, usage string) {
 	// invalid, or an admin's anti-punishment shield spoofs any target, no
 	// half-formed leash is created.
 	dogUIDs := make([]string, len(newDogs))
+	// Hub areas are outright punishment-free: unlike a normal antipunish
+	// shelter (which /leash deliberately drags dogs through), a leash may not
+	// land its /dog effect on someone standing in a hub.
+	for _, dog := range newDogs {
+		if hubForArea(dog.Area()) != nil {
+			client.SendServerMessage("That player is in a hub, and hub areas are punishment-free while the hub exists.")
+			return
+		}
+	}
 	for i, dog := range newDogs {
 		dogUIDs[i] = strconv.Itoa(dog.Uid())
 	}

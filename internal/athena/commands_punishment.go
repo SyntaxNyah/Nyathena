@@ -2434,7 +2434,7 @@ func cmdRandomPunishAll(client *Client, args []string, usage string) {
 		return
 	}
 
-	if client.Area().PunishmentSafe() {
+	if punishmentSafeArea(client.Area()) {
 		client.SendServerMessage("This area is punishment-safe; players here cannot be punished.")
 		return
 	}

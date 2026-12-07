@@ -86,8 +86,9 @@ func getSMJSONBytes() []byte {
 		return *cached
 	}
 
-	items := make([]string, 0, len(areas)+len(getMusicList()))
-	for _, area := range areas {
+	list := areaList()
+	items := make([]string, 0, len(list)+len(getMusicList()))
+	for _, area := range list {
 		items = append(items, area.Name())
 	}
 	items = append(items, getMusicList()...)

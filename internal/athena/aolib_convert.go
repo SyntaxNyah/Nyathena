@@ -54,6 +54,16 @@ func smMusicListItems(strs []string) []aolib.SMMusicListItem {
 	return out
 }
 
+// fmMusicListItems converts music-name strings into aolib's typed
+// []FMMusicListItem for the FM packet (which replaces a client's music list).
+func fmMusicListItems(strs []string) []aolib.FMMusicListItem {
+	out := make([]aolib.FMMusicListItem, len(strs))
+	for i, s := range strs {
+		out[i].Name = s
+	}
+	return out
+}
+
 // charAvailabilities converts Nyathena's "0"/"-1" taken flags into aolib's
 // typed []CharAvailability.
 func charAvailabilities(taken []string) []aolib.CharAvailability {

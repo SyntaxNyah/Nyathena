@@ -75,7 +75,7 @@ func cmdMods(client *Client, _ []string, _ string) {
 	total, shownAreas := 0, 0
 	// Iterate the configured area order rather than the map, mirroring /gas,
 	// so the output is stable and matches the room order players already know.
-	for _, a := range areas {
+	for _, a := range areaList() {
 		list := grouped[a]
 		if len(list) == 0 {
 			continue

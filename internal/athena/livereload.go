@@ -155,6 +155,9 @@ func setCharacters(chars []string) {
 func setMusicList(m []string) {
 	storeStrSlice(&musicPtr, m)
 	invalidateSMJSONCache()
+	// Hubs pre-merge the server list into their effective view; a reload of
+	// music.txt must rebuild those views or hub members keep the old merge.
+	rebuildHubMusicViews()
 }
 
 func setBackgrounds(bg []string) {
@@ -361,7 +364,7 @@ func ReloadConfig() (string, error) {
 		// Grow every area's slot table BEFORE publishing the longer list so a
 		// client that picks a brand-new character index can never index past the
 		// area's taken[] array. Areas only grow; existing slot state is kept.
-		for _, a := range areas {
+		for _, a := range areaList() {
 			a.GrowTaken(len(newChars))
 		}
 		setCharacters(newChars)

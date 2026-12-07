@@ -794,7 +794,7 @@ func cvoteAccept(client *Client, args []string) {
 			target.SendServerMessage(fmt.Sprintf(
 				"You have been moved to the default area by community vote. Reason: %s", reason,
 			))
-			target.ChangeArea(areas[0])
+			target.ChangeArea(firstArea())
 			sendGlobalServerMessage(fmt.Sprintf(
 				"⚖️ Community vote accepted: %s (UID %d) has been moved to the default area. [%s]",
 				targetName, targetUID, reason,

@@ -228,20 +228,25 @@ func PostPacketFlood(ipid string, uid int) error {
 	return postToURL(PunishmentWebhookURL, p)
 }
 
-// PostModcall sends a modcall to the discord webhook.
-func PostModcall(character, showname, oocName, ipid, area, reason string, uid int) error {
+// PostModcall sends a modcall to the discord webhook. hub is the name of the
+// hub the calling area belongs to, or "" for a normal area.
+func PostModcall(character, showname, oocName, ipid, area, hub, reason string, uid int) error {
+	fields := []discord.Field{
+		{Name: "IC Name", Value: nonEmpty(character), Inline: true},
+		{Name: "Showname", Value: nonEmpty(showname), Inline: true},
+		{Name: "OOC Name", Value: nonEmpty(oocName), Inline: true},
+		{Name: "IPID", Value: nonEmpty(ipid), Inline: true},
+		{Name: "UID", Value: fmt.Sprintf("%d", uid), Inline: true},
+		{Name: "Area", Value: nonEmpty(area), Inline: true},
+	}
+	if hub != "" {
+		fields = append(fields, discord.Field{Name: "Hub", Value: hub, Inline: true})
+	}
+	fields = append(fields, discord.Field{Name: "Reason", Value: nonEmpty(reason), Inline: false})
 	e := discord.Embed{
-		Title: fmt.Sprintf("📢 Modcall in %v", area),
-		Color: ServerColor,
-		Fields: []discord.Field{
-			{Name: "IC Name", Value: nonEmpty(character), Inline: true},
-			{Name: "Showname", Value: nonEmpty(showname), Inline: true},
-			{Name: "OOC Name", Value: nonEmpty(oocName), Inline: true},
-			{Name: "IPID", Value: nonEmpty(ipid), Inline: true},
-			{Name: "UID", Value: fmt.Sprintf("%d", uid), Inline: true},
-			{Name: "Area", Value: nonEmpty(area), Inline: true},
-			{Name: "Reason", Value: nonEmpty(reason), Inline: false},
-		},
+		Title:  fmt.Sprintf("📢 Modcall in %v", area),
+		Color:  ServerColor,
+		Fields: fields,
 	}
 	content := ""
 	if PingRoleID != "" {

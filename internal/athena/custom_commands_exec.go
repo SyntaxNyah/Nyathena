@@ -507,12 +507,12 @@ func buildWorldFromLive(caller *Client) TestWorld {
 		Players:   make(map[int]*TestPlayer),
 		CallerUID: caller.Uid(),
 	}
-	for _, a := range areas {
+	for _, a := range areaList() {
 		w.Areas = append(w.Areas, TestArea{
 			Name:           a.Name(),
 			Locked:         a.Lock() == area.LockLocked,
 			AdminLocked:    a.AdminLocked(),
-			PunishmentSafe: a.PunishmentSafe(),
+			PunishmentSafe: punishmentSafeArea(a),
 		})
 	}
 	clients.ForEach(func(c *Client) {
@@ -543,7 +543,7 @@ func buildWorldFromLive(caller *Client) TestWorld {
 
 // findAreaByNameLive returns the live area matching name, or nil.
 func findAreaByNameLive(name string) *area.Area {
-	for _, a := range areas {
+	for _, a := range areaList() {
 		if strings.EqualFold(a.Name(), name) {
 			return a
 		}

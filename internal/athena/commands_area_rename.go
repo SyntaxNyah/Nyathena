@@ -38,7 +38,6 @@ import (
 
 	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/logger"
-	aolib "github.com/AO-Underground/aolib/go/v2"
 	"github.com/MangosArentLiterature/Athena/internal/sliceutil"
 )
 
@@ -195,6 +194,11 @@ func areaNameRejection(a *area.Area, name string) string {
 		return fmt.Sprintf("Area names cannot contain %q — AO2 spends %s on its packet format.",
 			string(name[i]), strings.Join(strings.Split(areaNameReserved, ""), " "))
 	}
+	// Hub-browser control strings: an area named like the expander or the
+	// back entry would be shadowed by the hub UI in pktAM.
+	if strings.HasPrefix(name, "🌍[H") || strings.HasPrefix(name, "◀") {
+		return "That name is reserved for the hub browser controls."
+	}
 	for _, r := range name {
 		// Control characters would break the area list on the client and the
 		// per-line format of the area log.
@@ -211,7 +215,7 @@ func areaNameRejection(a *area.Area, name string) string {
 	// Collide with neither what another area is called now nor what it is
 	// called in the config: a configured name can come back at any moment (the
 	// moment that area empties), and a collision then would be silent.
-	for _, other := range areas {
+	for _, other := range areaList() {
 		if other == a {
 			continue
 		}
@@ -241,14 +245,18 @@ func areaNameRejection(a *area.Area, name string) string {
 // second RD anyway, so the SM route would not have broken anything -- it would
 // just have shown everyone a loading screen to change one string.)
 func republishAreaNames() {
-	names := make([]string, 0, len(areas))
-	for _, a := range areas {
+	list := areaList()
+	names := make([]string, 0, len(list))
+	for _, a := range list {
 		names = append(names, a.Name())
 	}
 	joined := strings.Join(names, "#")
 	setAreaNames(joined)
 	setSMPacket(buildSMPacket(joined, getMusicList()))
-	broadcastToAll(&aolib.FA{Areas: names})
+	// broadcastAreaLists (hub.go) sends each client the FA view for their own
+	// hub state, so a rename never flattens an expanded hub back into its
+	// single collapsed entry.
+	broadcastAreaLists()
 }
 
 // resetAreaName restores a's configured name and republishes, reporting whether

@@ -407,6 +407,7 @@ type Client struct {
 	hdidCounted              atomic.Bool
 	uid                      int
 	area                     *area.Area
+	hubBrowseHubID           atomic.Int32 // >0 while the client's FA list is the temporary room list of that hub
 	char                     int
 	charIDStr                string // cached strconv.Itoa(char); updated on every SetCharID call
 	ipid                     string
@@ -1357,6 +1358,15 @@ func (client *Client) clientCleanup() {
 		// released for reuse at the end of this function.
 		clearPairLinksOnDisconnect(client)
 
+		// A disconnecting GM drops out of their hub, which may start the
+		// last-GM collapse countdown. Runs while the client is still in its
+		// area so the identity and the hub are both resolvable.
+		if hubEnabled() {
+			if h := hubForArea(client.Area()); h != nil {
+				hubHandleClientDeparted(client, h)
+			}
+		}
+
 		leaveVoiceForClient(client)
 		if client.Area().PlayerCount() <= 1 {
 			client.Area().Reset()
@@ -1375,7 +1385,7 @@ func (client *Client) clientCleanup() {
 				addToBuffer(client, "AREA", "Area auto-unlocked: last CM disconnected.", false)
 			}
 		}
-		for _, a := range areas {
+		for _, a := range areaList() {
 			if a.Lock() != area.LockFree {
 				a.RemoveInvited(client.Uid())
 			}
@@ -2007,10 +2017,11 @@ func (client *Client) restorePunishments() {
 	// If the client is jailed to a specific area, force-move them there on reconnect.
 	jailArea := client.JailAreaID()
 	if jailArea >= 0 {
-		if jailArea < len(areas) && areas[jailArea] != client.Area() {
-			client.forceChangeArea(areas[jailArea])
-			client.SendServerMessage(fmt.Sprintf("You have been returned to your jail area: %v.", areas[jailArea].Name()))
-		} else if jailArea >= len(areas) {
+		list := areaList()
+		if jailArea < len(list) && list[jailArea] != client.Area() {
+			client.forceChangeArea(list[jailArea])
+			client.SendServerMessage(fmt.Sprintf("You have been returned to your jail area: %v.", list[jailArea].Name()))
+		} else if jailArea >= len(list) {
 			logger.LogErrorf("Jailed IPID %v has out-of-range jail area ID %d; skipping force-move.", client.Ipid(), jailArea)
 		}
 	}
@@ -2052,13 +2063,14 @@ func (client *Client) CheckBanned(by db.BanLookup) bool {
 
 // JoinArea adds a client to an area.
 func (client *Client) JoinArea(area *area.Area) {
+	oldArea := client.Area()
 	client.SetArea(area)
 	area.AddChar(client.CharID())
 	if !client.Hidden() {
 		area.AddVisiblePlayer()
 	}
 	def, pro := area.HP()
-	client.Send(&aolib.LE{Evidence: leEvidenceItems(areas[0].Evidence())})
+	client.Send(&aolib.LE{Evidence: leEvidenceItems(firstAreaEvidence())})
 	client.Send(&aolib.CharsCheck{Taken: charAvailabilities(area.Taken())})
 	client.Send(&aolib.HPToClient{Bar: aolib.PenaltyBarDefense, Value: def})
 	client.Send(&aolib.HPToClient{Bar: aolib.PenaltyBarProsecution, Value: pro})
@@ -2088,6 +2100,11 @@ func (client *Client) JoinArea(area *area.Area) {
 	}
 	client.Send(&aolib.MCToClient{Name: song, CharID: client.CharID(), Showname: "Server", Looping: true, Channel: aolib.MusicChannelMusic, Effects: aolib.MusicEffects{}})
 	requestPlayerArup()
+	// Hub bookkeeping runs last: it may send FM (hub music) and FA (the
+	// per-view area list) to this client, which should arrive after the join
+	// burst rather than interleaved with it. JoinArea is the single funnel all
+	// move paths (ChangeArea, forceChangeArea, initial join) pass through.
+	client.onClientAreaChanged(oldArea, area)
 }
 
 // ChangeArea changes the client's current area.
@@ -2223,9 +2240,18 @@ func (client *Client) liftAreaMuteOnDeparture(dest *area.Area) {
 	client.SendServerMessage("You've left the area that muted you; you can speak again.")
 }
 
+// HubBrowseHubID returns the hub ID whose temporary room list the client is
+// currently viewing, or 0 for the normal area list.
+func (client *Client) HubBrowseHubID() int { return int(client.hubBrowseHubID.Load()) }
+
+// SetHubBrowseHubID switches the client's temporary hub-browser view (0 = off).
+func (client *Client) SetHubBrowseHubID(id int) { client.hubBrowseHubID.Store(int32(id)) }
+
 // HasCMPermission returns whether the client has CM permissions in it's area.
 func (client *Client) HasCMPermission() bool {
-	return client.Area().HasCM(client.Uid()) || permissions.HasPermission(client.Perms(), permissions.PermissionField["CM"])
+	return client.Area().HasCM(client.Uid()) ||
+		permissions.HasPermission(client.Perms(), permissions.PermissionField["CM"]) ||
+		clientIsHubGM(client)
 }
 
 // CanSpeakIC returns whether the client can send IC messages.

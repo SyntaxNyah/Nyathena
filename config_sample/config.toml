@@ -1570,6 +1570,67 @@ max_connection_goroutines = 0
 # Default: false
 enable_tui = false
 
+[Hubs]
+# -----------------------------------------------------------------------------
+# Hubs / GM controller (optional)
+# -----------------------------------------------------------------------------
+# A hub is a player-run cluster of RP rooms. There is no /hub create: a player
+# types /gm while standing in an ordinary area, and THAT area becomes the hub's
+# root. The GM then expands it with /hub area add <name>, and every added room
+# is automatically GM-controlled and punishment-free. Hubs are never saved to
+# disk; when their last GM leaves or disconnects the hub collapses and its
+# added rooms are deleted.
+#
+# While true, /gm, /ungm and /hub ... appear in their own /help category
+# (/help hubs, and /help gm for the controller guide). When false, none of
+# those commands exist and areas stay classic /cm rooms.
+# Default: false
+enable_hub = false
+
+# Maximum number of hubs that may exist at the same time.
+# Default: 8
+hub_max_hubs = 8
+
+# Maximum number of rooms a single hub may contain, including its root.
+# Default: 8
+hub_max_areas = 8
+
+# Maximum number of entries in a hub's music list (URLs or server tracks).
+# The list replaces or extends the server music list via /hub music replace.
+# Default: 200
+hub_music_max_entries = 200
+
+# Grace period, in seconds, after a hub loses its last GM before it collapses.
+# The GM can reconnect or re-claim with /gm during this window. Set to 0 to
+# collapse immediately.
+# Default: 120
+hub_gm_grace_seconds = 120
+
+# Default for new hubs: hide player counts in the hub's areas from the area
+# list. Toggle per hub with /hub hide on|off. (ARUP is positional over the
+# global area list, so a hidden count is sent as 0 to every viewer.)
+# Default: false
+hub_hide_player_counts = false
+
+# Allow /gm in the server's first area (area 0, usually the lobby). Off by
+# default so the default spawn room always stays an ordinary room.
+# Default: false
+hub_allow_lobby_claim = false
+
+# When a hub has more than one room, collapse it into a single expandable
+# entry in the area list instead of listing every room flat. Clicking the
+# entry shows that hub's rooms; clicking a room moves you there. Rooms are
+# always listed flat for players already inside the hub. While any expanded
+# hub exists the arup feature is temporarily disabled for every client (AO2
+# area lists and arup arrays must stay index-aligned).
+# Default: true
+hub_show_expand_in_area_list = true
+
+# How long the "hub collapses in N seconds" warning is announced before the
+# collapse, in seconds (bounded by hub_gm_grace_seconds).
+# Default: 10
+hub_collapse_announce_seconds = 10
+
 [Logging]
 # When a user calls a mod, each area's buffer of recent actions (IC chat, OOC
 # chat, judge actions, etc.) is flushed to a report file for review. That

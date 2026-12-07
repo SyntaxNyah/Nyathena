@@ -1,0 +1,1223 @@
+// Copyright (C) 2026 SyntaxNyah
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published
+// by the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Hubs: a player runs /gm in an ordinary area and that area becomes the root
+// of a hub. The GM expands it with /hub area add <name>; every added room is
+// owned by the same GM (see Client.HasCMPermission) and is punishment-free for
+// as long as the hub exists. Hubs are deliberately ephemeral: there is no
+// persistence, and when the last GM leaves or disconnects the hub collapses and
+// its added rooms are deleted (see collapseHub).
+//
+// Hot-path rules, matching the rest of this codebase:
+//   - area→hub lookups are a single atomic load of an immutable map snapshot,
+//     exactly like commandGrantsPtr (command_grants.go) and areaNamesPtr
+//     (livereload.go). Punishment checks and HasCMPermission call this on every
+//     message, so it must never take a lock.
+//   - GM membership is published the same way (a per-hub atomic set), so
+//     /gm checks on the IC path are an atomic load plus a map hit.
+//   - Hub music is pre-merged into an immutable slice on change; pktAM's music
+//     lookups never allocate for hub tracks.
+//   - Area-list/FM fan-out uses newPrebuilt/sendPrebuilt (broadcast_prebuilt.go)
+//     so identical payloads are serialized once per wire format, not per client.
+//   - Control-plane mutations (create areas, collapse) are serialized by
+//     areaTopologyMu and never run while a hub or area lock is held by a reader.
+package athena
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	aolib "github.com/AO-Underground/aolib/go/v2"
+	"github.com/MangosArentLiterature/Athena/internal/area"
+	"github.com/MangosArentLiterature/Athena/internal/logger"
+	"github.com/MangosArentLiterature/Athena/internal/sliceutil"
+)
+
+const (
+	// hubExpandPrefix marks the single collapsed entry a multi-room hub shows
+	// in the area list. The ID follows immediately: 🌍[H3] Name ▸ ...
+	hubExpandPrefix = "🌍[H"
+	// hubBackEntry is the first entry of the temporary room list shown while a
+	// client is browsing a hub.
+	hubBackEntry = "◀ Back to the area list"
+)
+
+// Hub is one player-run cluster of rooms. All mutable fields are guarded by mu;
+// gmsPtr and musicView are immutable snapshots published for the hot paths.
+type Hub struct {
+	mu           sync.Mutex
+	id           int
+	name         string
+	description  string
+	root         *area.Area
+	areas        []*area.Area // root first, then created rooms in creation order
+	gms          map[string]struct{}
+	gmsPtr       atomic.Pointer[map[string]struct{}]
+	music        []string
+	replaceMusic bool
+	musicView    atomic.Pointer[[]string]
+	hideCounts   bool
+	createdAt    time.Time
+	collapseAt   time.Time
+	collapseGen  uint64
+	collapseTmr  *time.Timer
+}
+
+var (
+	// hubMu guards hubList/hubNextID. It is a control-plane lock only; readers
+	// never take it (they read the snapshots below).
+	hubMu     sync.RWMutex
+	hubList   []*Hub
+	hubNextID int
+
+	// hubAreaIndexPtr is the immutable area→hub snapshot read on every
+	// punishment/HasCMPermission check. Published whenever a hub or its rooms
+	// change.
+	hubAreaIndexPtr atomic.Pointer[map[*area.Area]*Hub]
+
+	// areaTopologyMu serializes area list mutations (hub room add/remove and
+	// hub collapse), so names, the SM cache, FA lists and ARUPs are republished
+	// atomically with respect to each other.
+	areaTopologyMu sync.Mutex
+)
+
+// hubEnabled reports whether the hub system is on. Nil-safe for early startup
+// and tests.
+func hubEnabled() bool { return config != nil && config.EnableHub }
+
+// hubViewEnabled reports whether the area list may be swapped into the
+// collapsed/expanded hub views.
+func hubViewEnabled() bool {
+	return hubEnabled() && (config == nil || config.ShowHubInAreaList)
+}
+
+// hubForArea returns the hub owning a, or nil. One atomic load plus one map
+// lookup; safe on every hot path.
+func hubForArea(a *area.Area) *Hub {
+	if a == nil {
+		return nil
+	}
+	m := hubAreaIndexPtr.Load()
+	if m == nil {
+		return nil
+	}
+	return (*m)[a]
+}
+
+// publishHubAreaIndexLocked rebuilds and publishes the area→hub snapshot.
+// Caller must hold hubMu (read or write) so the hub list cannot change under it;
+// each hub's own mutex is taken while its room list is read, which is the same
+// hubMu→h.mu order used by createHub.
+func publishHubAreaIndexLocked() {
+	m := make(map[*area.Area]*Hub, len(hubList)*2)
+	for _, h := range hubList {
+		h.mu.Lock()
+		for _, a := range h.areas {
+			m[a] = h
+		}
+		h.mu.Unlock()
+	}
+	hubAreaIndexPtr.Store(&m)
+}
+
+// hubByID returns the hub with the given ID, or nil.
+func hubByID(id int) *Hub {
+	for _, h := range hubListSnapshot() {
+		if h.id == id {
+			return h
+		}
+	}
+	return nil
+}
+
+// hubListSnapshot returns a copy of the current hub list for iteration without
+// holding hubMu.
+func hubListSnapshot() []*Hub {
+	hubMu.RLock()
+	hubs := append([]*Hub(nil), hubList...)
+	hubMu.RUnlock()
+	return hubs
+}
+
+// hubCount returns how many hubs currently exist.
+func hubCount() int {
+	hubMu.RLock()
+	n := len(hubList)
+	hubMu.RUnlock()
+	return n
+}
+
+// ID/Name/Description/Root/AreaCount accessors.
+
+func (h *Hub) ID() int { return h.id }
+
+func (h *Hub) Name() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.name
+}
+
+func (h *Hub) Description() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.description
+}
+
+func (h *Hub) Root() *area.Area {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.root
+}
+
+func (h *Hub) AreaCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.areas)
+}
+
+// Areas returns a copy of the hub's room list (root first).
+func (h *Hub) Areas() []*area.Area {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]*area.Area, len(h.areas))
+	copy(out, h.areas)
+	return out
+}
+
+// AreaNames returns the hub's room names in list order.
+func (h *Hub) AreaNames() []string {
+	areas := h.Areas()
+	names := make([]string, 0, len(areas))
+	for _, a := range areas {
+		names = append(names, a.Name())
+	}
+	return names
+}
+
+// hasArea reports whether a is one of this hub's rooms.
+func (h *Hub) hasArea(a *area.Area) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, ha := range h.areas {
+		if ha == a {
+			return true
+		}
+	}
+	return false
+}
+
+// HideCounts reports whether this hub hides its rooms' player counts.
+func (h *Hub) HideCounts() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.hideCounts
+}
+
+func (h *Hub) setHideCounts(v bool) {
+	h.mu.Lock()
+	h.hideCounts = v
+	h.mu.Unlock()
+}
+
+// publishGMViewLocked republishes the immutable GM set. Caller holds h.mu.
+func (h *Hub) publishGMViewLocked() {
+	set := make(map[string]struct{}, len(h.gms))
+	for ipid := range h.gms {
+		set[ipid] = struct{}{}
+	}
+	h.gmsPtr.Store(&set)
+}
+
+// isGM reports whether ipid is a GM of this hub. Atomic snapshot read.
+func (h *Hub) isGM(ipid string) bool {
+	if ipid == "" {
+		return false
+	}
+	set := h.gmsPtr.Load()
+	if set == nil {
+		return false
+	}
+	_, ok := (*set)[ipid]
+	return ok
+}
+
+// GMCount returns the number of GM identities (IPIDs) in the hub.
+func (h *Hub) GMCount() int {
+	set := h.gmsPtr.Load()
+	if set == nil {
+		return 0
+	}
+	return len(*set)
+}
+
+// GMs returns a copy of the GM IPID list.
+func (h *Hub) GMs() []string {
+	set := h.gmsPtr.Load()
+	if set == nil {
+		return nil
+	}
+	out := make([]string, 0, len(*set))
+	for ipid := range *set {
+		out = append(out, ipid)
+	}
+	return out
+}
+
+// addGM grants GM to ipid and cancels any pending collapse. Returns true when
+// the identity was not already a GM.
+func (h *Hub) addGM(ipid string) bool {
+	if ipid == "" {
+		return false
+	}
+	h.mu.Lock()
+	if _, exists := h.gms[ipid]; exists {
+		h.mu.Unlock()
+		return false
+	}
+	h.gms[ipid] = struct{}{}
+	h.publishGMViewLocked()
+	h.mu.Unlock()
+	cancelHubCollapse(h)
+	return true
+}
+
+// removeGM revokes GM from ipid. Returns true when it was present.
+func (h *Hub) removeGM(ipid string) bool {
+	if ipid == "" {
+		return false
+	}
+	h.mu.Lock()
+	_, exists := h.gms[ipid]
+	if exists {
+		delete(h.gms, ipid)
+		h.publishGMViewLocked()
+	}
+	h.mu.Unlock()
+	return exists
+}
+
+// GMNames resolves the hub's GM identities to display names by finding any
+// connected client of that IPID, preferring one inside the hub.
+func (h *Hub) GMNames() []string {
+	ipids := h.GMs()
+	if len(ipids) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(ipids))
+	for _, ipid := range ipids {
+		display := ipid
+		clients.ForEach(func(c *Client) {
+			if c.Uid() == -1 || c.Ipid() != ipid {
+				return
+			}
+			if c.Area() != nil && !h.hasArea(c.Area()) {
+				return
+			}
+			display = oocDisplayName(c)
+		})
+		names = append(names, display)
+	}
+	return names
+}
+
+// hubGMDisplays returns "[GM]" entries for the hub's GMs currently standing in
+// area a, for the CM ARUP column.
+func hubGMDisplays(a *area.Area) []string {
+	h := hubForArea(a)
+	if h == nil {
+		return nil
+	}
+	gmIPIDs := h.GMs()
+	if len(gmIPIDs) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(gmIPIDs))
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 || c.Area() != a {
+			return
+		}
+		for _, ipid := range gmIPIDs {
+			if c.Ipid() == ipid {
+				out = append(out, fmt.Sprintf("%v (%v) [GM]", c.CurrentCharacter(), c.Uid()))
+				break
+			}
+		}
+	})
+	return out
+}
+
+// musicSnapshot returns the hub's effective music list (server list + hub
+// entries, or just the hub entries when replaceMusic is on). Empty for hubs
+// without music.
+func (h *Hub) musicSnapshot() []string {
+	if v := h.musicView.Load(); v != nil {
+		return *v
+	}
+	return nil
+}
+
+// hasMusic reports whether the hub contributes any tracks at all.
+func (h *Hub) hasMusic() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.music) > 0
+}
+
+// MusicEntries returns a copy of the hub's own track list.
+func (h *Hub) MusicEntries() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, len(h.music))
+	copy(out, h.music)
+	return out
+}
+
+// rebuildMusicViewLocked recomputes the effective list for this hub. Caller
+// holds h.mu.
+func (h *Hub) rebuildMusicViewLocked() {
+	hubMusic := append([]string(nil), h.music...)
+	var view []string
+	if len(hubMusic) > 0 {
+		if h.replaceMusic {
+			view = hubMusic
+		} else {
+			base := getMusicList()
+			view = make([]string, 0, len(base)+len(hubMusic))
+			view = append(view, base...)
+			view = append(view, hubMusic...)
+		}
+	}
+	h.musicView.Store(&view)
+}
+
+// rebuildHubMusicViews republishes every hub's effective music list. Called by
+// setMusicList (livereload.go) so /reload of music.txt cannot leave a hub's
+// merged view pointing at the old server list.
+func rebuildHubMusicViews() {
+	for _, h := range hubListSnapshot() {
+		h.mu.Lock()
+		h.rebuildMusicViewLocked()
+		h.mu.Unlock()
+	}
+}
+
+// clientMusicContains reports whether song is playable by c: a server track, or
+// a track in the music list of the hub whose area c is standing in.
+func clientMusicContains(c *Client, song string) bool {
+	if sliceutil.ContainsString(getMusicList(), song) {
+		return true
+	}
+	if h := hubForArea(c.Area()); h != nil {
+		return sliceutil.ContainsString(h.musicSnapshot(), song)
+	}
+	return false
+}
+
+// musicListForClient returns the list an FM packet should carry for c.
+func musicListForClient(c *Client) []string {
+	if h := hubForArea(c.Area()); h != nil {
+		if view := h.musicSnapshot(); len(view) > 0 {
+			return view
+		}
+	}
+	return getMusicList()
+}
+
+// refreshClientMusic sends c an FM packet with the music list that applies to
+// their current area. Called on hub entry/exit and after hub music changes.
+func refreshClientMusic(c *Client) {
+	if c.Uid() == -1 {
+		return
+	}
+	c.Send(&aolib.FM{MusicList: fmMusicListItems(musicListForClient(c))})
+}
+
+// broadcastHubMusic refreshes the music list of every member of h using one
+// serialization per wire format.
+func broadcastHubMusic(h *Hub) {
+	list := h.musicSnapshot()
+	if len(list) == 0 {
+		list = getMusicList()
+	}
+	pb := newPrebuilt(&aolib.FM{MusicList: fmMusicListItems(list)})
+	clients.ForEach(func(c *Client) {
+		if c.Uid() != -1 && hubForArea(c.Area()) == h {
+			c.sendPrebuilt(pb.forClient(c))
+		}
+	})
+}
+
+// hubBroadcast sends a server message to every room of the hub.
+func hubBroadcast(h *Hub, msg string) {
+	for _, a := range h.Areas() {
+		sendAreaServerMessage(a, msg)
+	}
+}
+
+// hubRegistered reports whether h is still in the live registry.
+func hubRegistered(h *Hub) bool {
+	for _, candidate := range hubListSnapshot() {
+		if candidate == h {
+			return true
+		}
+	}
+	return false
+}
+
+// removeHubLocked drops h from the registry. Caller must hold hubMu.
+func removeHubLocked(h *Hub) {
+	for i, candidate := range hubList {
+		if candidate == h {
+			hubList = append(hubList[:i], hubList[i+1:]...)
+			return
+		}
+	}
+}
+
+// createHub claims root as a new hub owned by c. Returns the hub and an error
+// message ("" on success). The caller is responsible for the announcement and
+// for republishing, so a failed claim never disturbs the area list.
+func createHub(c *Client, root *area.Area) (*Hub, string) {
+	maxHubs := 8
+	if config != nil && config.MaxHubs > 0 {
+		maxHubs = config.MaxHubs
+	}
+	hide := false
+	if config != nil {
+		hide = config.HidePlayerCounts
+	}
+	hubMu.Lock()
+	if len(hubList) >= maxHubs {
+		hubMu.Unlock()
+		return nil, fmt.Sprintf("The server already has the maximum number of hubs (%d).", maxHubs)
+	}
+	for _, h := range hubList {
+		if h.hasArea(root) {
+			hubMu.Unlock()
+			return nil, "This area already belongs to a hub."
+		}
+	}
+	hubNextID++
+	h := &Hub{
+		id:         hubNextID,
+		name:       root.Name() + " Hub",
+		root:       root,
+		areas:      []*area.Area{root},
+		gms:        map[string]struct{}{},
+		hideCounts: hide,
+		createdAt:  time.Now(),
+	}
+	h.mu.Lock()
+	h.gms[c.Ipid()] = struct{}{}
+	h.publishGMViewLocked()
+	h.rebuildMusicViewLocked()
+	h.mu.Unlock()
+	hubList = append(hubList, h)
+	publishHubAreaIndexLocked()
+	hubMu.Unlock()
+	return h, ""
+}
+
+// createHubSubArea adds a room to h. Returns the new area and an error string.
+func createHubSubArea(h *Hub, name string) (*area.Area, string) {
+	areaTopologyMu.Lock()
+	defer areaTopologyMu.Unlock()
+	if !hubRegistered(h) {
+		return nil, "This hub no longer exists."
+	}
+	name = strings.TrimSpace(name)
+	if reason := hubAreaNameRejection(name); reason != "" {
+		return nil, reason
+	}
+	maxAreas := 8
+	if config != nil && config.MaxAreas > 0 {
+		maxAreas = config.MaxAreas
+	}
+	if h.AreaCount() >= maxAreas {
+		return nil, fmt.Sprintf("This hub already has the maximum number of rooms (%d).", maxAreas)
+	}
+	root := h.Root()
+	if root == nil {
+		return nil, "This hub has no root area."
+	}
+	bufSize := 0
+	voiceDefault := true
+	if config != nil {
+		bufSize = config.BufSize
+		voiceDefault = config.DefaultAreaVoiceAllowed
+	}
+	a := area.NewAreaWithVoiceDefault(area.AreaData{
+		Name:          name,
+		Bg:            root.Background(),
+		Allow_cms:     true,
+		Allow_iniswap: root.IniswapAllowed(),
+		Force_noint:   root.NoInterrupt(),
+	}, len(getCharacters()), bufSize, area.EviCMs, voiceDefault)
+	h.mu.Lock()
+	h.areas = append(h.areas, a)
+	h.mu.Unlock()
+	hubMu.Lock()
+	publishHubAreaIndexLocked()
+	hubMu.Unlock()
+	list := append(append([]*area.Area(nil), areaList()...), a)
+	setAreaList(list)
+	republishAreaTopologyLocked()
+	return a, ""
+}
+
+// removeHubSubArea deletes one created room from h, moving its occupants to the
+// hub root first. The root itself can never be removed this way.
+func removeHubSubArea(h *Hub, target *area.Area) string {
+	areaTopologyMu.Lock()
+	defer areaTopologyMu.Unlock()
+	if !hubRegistered(h) {
+		return "This hub no longer exists."
+	}
+	root := h.Root()
+	if target == nil || !h.hasArea(target) {
+		return "That area is not part of this hub."
+	}
+	if target == root {
+		return "The hub's root area cannot be removed; use /hub close to collapse the whole hub."
+	}
+	clients.ForEach(func(c *Client) {
+		if c.Uid() != -1 && c.Area() == target {
+			c.forceChangeArea(root)
+		}
+	})
+	h.mu.Lock()
+	kept := make([]*area.Area, 0, len(h.areas)-1)
+	for _, a := range h.areas {
+		if a != target {
+			kept = append(kept, a)
+		}
+	}
+	h.areas = kept
+	h.mu.Unlock()
+	hubMu.Lock()
+	publishHubAreaIndexLocked()
+	hubMu.Unlock()
+	list := make([]*area.Area, 0, len(areaList())-1)
+	for _, a := range areaList() {
+		if a != target {
+			list = append(list, a)
+		}
+	}
+	setAreaList(list)
+	republishAreaTopologyLocked()
+	return ""
+}
+
+// renameHubSubArea renames a created room. The root keeps its own /area rename
+// loan semantics and is not touched here.
+func renameHubSubArea(h *Hub, target *area.Area, newName string) string {
+	areaTopologyMu.Lock()
+	defer areaTopologyMu.Unlock()
+	if !hubRegistered(h) {
+		return "This hub no longer exists."
+	}
+	if target == nil || !h.hasArea(target) || target == h.Root() {
+		return "Only a room created inside the hub can be renamed here."
+	}
+	newName = strings.TrimSpace(newName)
+	if strings.EqualFold(target.Name(), newName) {
+		return "That room is already called that."
+	}
+	if reason := hubAreaNameRejectionExcept(target, newName); reason != "" {
+		return reason
+	}
+	target.SetName(newName)
+	republishAreaTopologyLocked()
+	return ""
+}
+
+// scheduleHubCollapse arms the collapse countdown for a hub whose last GM has
+// gone. Repeated calls re-arm from now (the generation counter invalidates any
+// older timers).
+func scheduleHubCollapse(h *Hub) {
+	grace := 120
+	announce := 10
+	if config != nil {
+		if config.GMGraceSeconds >= 0 {
+			grace = config.GMGraceSeconds
+		}
+		announce = config.CollapseAnnounceSecs
+	}
+	h.mu.Lock()
+	h.collapseGen++
+	gen := h.collapseGen
+	if h.collapseTmr != nil {
+		h.collapseTmr.Stop()
+	}
+	h.collapseAt = time.Now().Add(time.Duration(grace) * time.Second)
+	h.mu.Unlock()
+
+	if grace <= 0 {
+		go collapseHubIfEmpty(h, gen)
+		return
+	}
+	announceDelay := grace - announce
+	if announceDelay < 0 {
+		announceDelay = 0
+	}
+	if announceDelay < grace {
+		secs := grace - announceDelay
+		time.AfterFunc(time.Duration(announceDelay)*time.Second, func() {
+			announceHubCollapse(h, gen, secs)
+		})
+	}
+	tmr := time.AfterFunc(time.Duration(grace)*time.Second, func() {
+		collapseHubIfEmpty(h, gen)
+	})
+	h.mu.Lock()
+	if h.collapseGen == gen {
+		h.collapseTmr = tmr
+	} else {
+		tmr.Stop()
+	}
+	h.mu.Unlock()
+}
+
+// cancelHubCollapse disarms a pending collapse (a GM returned or was added).
+func cancelHubCollapse(h *Hub) {
+	h.mu.Lock()
+	h.collapseGen++
+	if h.collapseTmr != nil {
+		h.collapseTmr.Stop()
+		h.collapseTmr = nil
+	}
+	h.collapseAt = time.Time{}
+	h.mu.Unlock()
+}
+
+// announceHubCollapse warns the hub that it is about to be deleted.
+func announceHubCollapse(h *Hub, gen uint64, secs int) {
+	h.mu.Lock()
+	stale := h.collapseGen != gen || len(h.gms) > 0
+	h.mu.Unlock()
+	if stale || !hubRegistered(h) {
+		return
+	}
+	hubBroadcast(h, fmt.Sprintf("🏨 The last GM has left — this hub collapses in %d second(s) unless a GM returns. Use /gm to reclaim it.", secs))
+}
+
+// collapseHubIfEmpty runs the scheduled collapse only while it is still valid:
+// same generation, no GMs, still registered.
+func collapseHubIfEmpty(h *Hub, gen uint64) {
+	h.mu.Lock()
+	stale := h.collapseGen != gen || len(h.gms) > 0
+	h.mu.Unlock()
+	if stale || !hubRegistered(h) {
+		return
+	}
+	collapseHub(h, "its last GM left")
+}
+
+// collapseHub deletes a hub: occupants of added rooms are moved to the root,
+// every added room is removed from the server, and the hub record disappears.
+// The root area itself is never deleted — it simply stops being a hub.
+func collapseHub(h *Hub, reason string) {
+	areaTopologyMu.Lock()
+	defer areaTopologyMu.Unlock()
+	if !hubRegistered(h) {
+		return
+	}
+	root := h.Root()
+	rooms := h.Areas()
+	hubBroadcast(h, "🏨 This hub is collapsing — its added rooms are being removed.")
+
+	// Move everyone out of the added rooms before those areas disappear.
+	for _, room := range rooms {
+		if room == root {
+			continue
+		}
+		clients.ForEach(func(c *Client) {
+			if c.Uid() != -1 && c.Area() == room {
+				if root != nil {
+					c.forceChangeArea(root)
+				} else if lobby := firstArea(); lobby != nil {
+					c.forceChangeArea(lobby)
+				}
+			}
+		})
+	}
+
+	hubMu.Lock()
+	removeHubLocked(h)
+	publishHubAreaIndexLocked()
+	hubMu.Unlock()
+
+	kept := make([]*area.Area, 0, len(areaList()))
+	for _, a := range areaList() {
+		keep := true
+		for _, room := range rooms {
+			if room != root && a == room {
+				keep = false
+				break
+			}
+		}
+		if keep {
+			kept = append(kept, a)
+		}
+	}
+	setAreaList(kept)
+	republishAreaTopologyLocked()
+
+	// Members who were already in the root never left the hub, so JoinArea
+	// never runs for them; refresh their music list explicitly now that the
+	// hub's override no longer applies.
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 {
+			return
+		}
+		for _, room := range rooms {
+			if c.Area() == room {
+				refreshClientMusic(c)
+				break
+			}
+		}
+	})
+
+	h.mu.Lock()
+	h.collapseGen++
+	if h.collapseTmr != nil {
+		h.collapseTmr.Stop()
+		h.collapseTmr = nil
+	}
+	h.mu.Unlock()
+
+	if root != nil {
+		sendAreaServerMessage(root, fmt.Sprintf("🏨 The hub has collapsed because %s. This area is a normal room again.", reason))
+	}
+	logger.WriteAudit(fmt.Sprintf("HUB | collapsed hub '%s' (id %d): %s", h.Name(), h.ID(), reason))
+}
+
+// republishAreaTopologyLocked rebuilds everything derived from the area list
+// after a room was added or removed: the name string pktAM matches against, the
+// SM handshake cache, every client's FA list, and the four ARUP columns.
+// Caller must hold areaTopologyMu.
+func republishAreaTopologyLocked() {
+	list := areaList()
+	names := make([]string, 0, len(list))
+	for _, a := range list {
+		names = append(names, a.Name())
+	}
+	joined := strings.Join(names, "#")
+	setAreaNames(joined)
+	setSMPacket(buildSMPacket(joined, getMusicList()))
+	invalidateSMJSONCache()
+	broadcastAreaLists()
+	sendPlayerArup()
+	sendCMArup()
+	sendStatusArup()
+	sendLockArup()
+}
+
+// hubExpandEntry is the single area-list entry that represents a multi-room hub.
+func hubExpandEntry(h *Hub) string {
+	return fmt.Sprintf("%s%d] %s ▸ double-click to see its rooms", hubExpandPrefix, h.ID(), h.Name())
+}
+
+// parseHubExpandEntry extracts the hub ID from a collapsed hub entry.
+func parseHubExpandEntry(s string) (int, bool) {
+	if !strings.HasPrefix(s, hubExpandPrefix) {
+		return 0, false
+	}
+	rest := s[len(hubExpandPrefix):]
+	end := strings.IndexByte(rest, ']')
+	if end <= 0 {
+		return 0, false
+	}
+	id, err := strconv.Atoi(rest[:end])
+	if err != nil {
+		return 0, false
+	}
+	return id, true
+}
+
+// hubArupAllowed reports whether the arup feature may stay enabled. The ARUP
+// columns are positional arrays over the global area list; whenever an expanded
+// hub makes a client's FA list differ from that order/count, arup must be off.
+func hubArupAllowed() bool {
+	if !hubViewEnabled() {
+		return true
+	}
+	for _, h := range hubListSnapshot() {
+		if h.AreaCount() > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// orderedAreaView builds the area-list names for one client view. expand == nil
+// collapses every multi-room hub into its single expander entry; otherwise that
+// hub's rooms are listed in place of its entry.
+func orderedAreaView(hubs []*Hub, expand *Hub) []string {
+	multi := make(map[*Hub]bool, len(hubs))
+	for _, h := range hubs {
+		if h.AreaCount() > 1 {
+			multi[h] = true
+		}
+	}
+	emitted := make(map[*Hub]bool, len(hubs))
+	var out []string
+	for _, a := range areaList() {
+		h := hubForArea(a)
+		if h != nil && multi[h] {
+			if emitted[h] {
+				continue
+			}
+			emitted[h] = true
+			if h == expand {
+				out = append(out, h.AreaNames()...)
+			} else {
+				out = append(out, hubExpandEntry(h))
+			}
+			continue
+		}
+		out = append(out, a.Name())
+	}
+	return out
+}
+
+// allAreaNames returns every area name in server order.
+func allAreaNames() []string {
+	list := areaList()
+	names := make([]string, 0, len(list))
+	for _, a := range list {
+		names = append(names, a.Name())
+	}
+	return names
+}
+
+// sendAreaListToClient sends c the FA list for their current view. A client in
+// browse mode keeps the temporary room list until they leave it.
+func sendAreaListToClient(c *Client) {
+	if c.Uid() == -1 || c.HubBrowseHubID() != 0 {
+		return
+	}
+	if !hubViewEnabled() {
+		c.Send(&aolib.FA{Areas: allAreaNames()})
+		return
+	}
+	hubs := hubListSnapshot()
+	var expand *Hub
+	if h := hubForArea(c.Area()); h != nil && h.AreaCount() > 1 {
+		expand = h
+	}
+	c.Send(&aolib.FA{Areas: orderedAreaView(hubs, expand)})
+}
+
+// broadcastAreaLists republishes every client's FA view after a topology
+// change. The collapsed list and each expanded variant are serialized once per
+// wire format, not once per recipient.
+func broadcastAreaLists() {
+	if !hubViewEnabled() {
+		broadcastToAllOnce(&aolib.FA{Areas: allAreaNames()})
+		broadcastFeatureLists()
+		return
+	}
+	hubs := hubListSnapshot()
+	pbCollapsed := newPrebuilt(&aolib.FA{Areas: orderedAreaView(hubs, nil)})
+	expanded := make(map[*Hub]*prebuiltPacket, len(hubs))
+	for _, h := range hubs {
+		if h.AreaCount() > 1 {
+			expanded[h] = newPrebuilt(&aolib.FA{Areas: orderedAreaView(hubs, h)})
+		}
+	}
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 {
+			return
+		}
+		if c.HubBrowseHubID() != 0 {
+			c.SetHubBrowseHubID(0)
+		}
+		pb := pbCollapsed
+		if h := hubForArea(c.Area()); h != nil {
+			if e := expanded[h]; e != nil {
+				pb = e
+			}
+		}
+		c.sendPrebuilt(pb.forClient(c))
+	})
+	broadcastFeatureLists()
+}
+
+// broadcastFeatureLists re-sends FL to everyone. With arup disabled whenever a
+// multi-room hub exists, this is one prebuilt packet for the whole server.
+func broadcastFeatureLists() {
+	pb := newPrebuilt(&aolib.FL{Features: serverFeatures(hubArupAllowed())})
+	clients.ForEach(func(c *Client) {
+		if c.Uid() != -1 {
+			c.sendPrebuilt(pb.forClient(c))
+		}
+	})
+}
+
+// sendHubRoomList shows c the temporary FA list of h's rooms, with a back entry
+// first.
+func sendHubRoomList(c *Client, h *Hub) {
+	names := append([]string{hubBackEntry}, h.AreaNames()...)
+	c.Send(&aolib.FA{Areas: names})
+}
+
+// handleHubListClick interprets an MC "area" click as a hub-browser action. It
+// returns true when the click was consumed. Room names inside the browser are
+// deliberately not consumed: they are real area names, so the normal pktAM
+// area-change path handles them after the browse state is cleared here.
+func (c *Client) handleHubListClick(clicked string) bool {
+	if !hubEnabled() {
+		return false
+	}
+	if clicked == hubBackEntry {
+		c.SetHubBrowseHubID(0)
+		sendFeatureList(c, hubArupAllowed())
+		sendAreaListToClient(c)
+		return true
+	}
+	if id, ok := parseHubExpandEntry(clicked); ok {
+		h := hubByID(id)
+		if h == nil {
+			return false
+		}
+		c.SetHubBrowseHubID(h.ID())
+		sendFeatureList(c, false)
+		sendHubRoomList(c, h)
+		return true
+	}
+	if c.HubBrowseHubID() != 0 {
+		c.SetHubBrowseHubID(0)
+		sendFeatureList(c, hubArupAllowed())
+		sendAreaListToClient(c)
+	}
+	return false
+}
+
+// hubAreaNameRejection validates a name for a room created inside a hub. It
+// layers the hub-browser control prefixes and hub music entries on top of the
+// existing /area rename rules (areaNameRejection), so a hub room can never
+// collide with a browser control or become unclickable because its name is a
+// song.
+func hubAreaNameRejection(name string) string {
+	return hubAreaNameRejectionExcept(nil, name)
+}
+
+func hubAreaNameRejectionExcept(self *area.Area, name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "Give the room a name: /hub area add <name>"
+	}
+	if strings.HasPrefix(name, "🌍[H") || strings.HasPrefix(name, "◀") {
+		return "That name is reserved for the hub controls."
+	}
+	if reason := areaNameRejection(self, name); reason != "" {
+		return reason
+	}
+	for _, h := range hubListSnapshot() {
+		if sliceutil.ContainsString(h.MusicEntries(), name) {
+			return "That name is also a track in a hub's music list, which would make the room unreachable by name."
+		}
+	}
+	return ""
+}
+
+// hubNameRejection validates a hub's display name.
+func hubNameRejection(h *Hub, name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "Give the hub a name: /hub rename <name>"
+	}
+	if utf8.RuneCountInString(name) > maxAreaNameLen {
+		return fmt.Sprintf("That name is %d characters; the limit is %d.", utf8.RuneCountInString(name), maxAreaNameLen)
+	}
+	if strings.HasPrefix(name, "🌍[H") || strings.HasPrefix(name, "◀") {
+		return "That name is reserved for the hub controls."
+	}
+	if i := strings.IndexAny(name, areaNameReserved); i >= 0 {
+		return fmt.Sprintf("Hub names cannot contain %q.", string(name[i]))
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "Hub names cannot contain control characters."
+		}
+	}
+	for _, other := range hubListSnapshot() {
+		if other != h && strings.EqualFold(other.Name(), name) {
+			return fmt.Sprintf("Another hub is already called %q.", other.Name())
+		}
+	}
+	return ""
+}
+
+// onClientAreaChanged runs the hub bookkeeping for every area move. JoinArea is
+// the single funnel every move path (ChangeArea, forceChangeArea, initial join)
+// passes through, so GM departure, browse-state reset, music refresh and the
+// per-view FA list are all handled here once.
+func (c *Client) onClientAreaChanged(oldArea, newArea *area.Area) {
+	if !hubEnabled() {
+		return
+	}
+	oldHub := hubForArea(oldArea)
+	newHub := hubForArea(newArea)
+	if oldHub != newHub {
+		if oldHub != nil {
+			hubHandleClientDeparted(c, oldHub)
+		}
+		c.SetHubBrowseHubID(0)
+		refreshClientMusic(c)
+	} else if newHub != nil && newHub.hasMusic() {
+		refreshClientMusic(c)
+	}
+	if oldHub != newHub || c.HubBrowseHubID() != 0 || hubCount() > 0 {
+		sendAreaListToClient(c)
+	}
+}
+
+// hubHandleClientDeparted removes c's GM status from h when the identity no
+// longer has any client inside the hub, and arms the collapse timer when that
+// was the last GM.
+func hubHandleClientDeparted(c *Client, h *Hub) {
+	if !h.isGM(c.Ipid()) {
+		return
+	}
+	stillInside := false
+	clients.ForEach(func(other *Client) {
+		if other == c || other.Uid() == -1 {
+			return
+		}
+		if other.Ipid() == c.Ipid() && hubForArea(other.Area()) == h {
+			stillInside = true
+		}
+	})
+	if stillInside {
+		return
+	}
+	if h.removeGM(c.Ipid()) {
+		hubBroadcast(h, fmt.Sprintf("🏨 %s is no longer a GM of this hub.", oocDisplayName(c)))
+		logger.WriteAudit(fmt.Sprintf("HUB | %s removed from hub '%s' (id %d): left the hub", oocDisplayName(c), h.Name(), h.ID()))
+		sendCMArup()
+		if h.GMCount() == 0 {
+			scheduleHubCollapse(h)
+		}
+	}
+}
+
+// clientIsHubGM reports whether the client is a GM of the hub owning their
+// current area. Atomic snapshot reads only.
+func clientIsHubGM(c *Client) bool {
+	h := hubForArea(c.Area())
+	return h != nil && h.isGM(c.Ipid())
+}
+
+// hubLabel returns the hub name owning a, or "".
+func hubLabel(a *area.Area) string {
+	if h := hubForArea(a); h != nil {
+		return h.Name()
+	}
+	return ""
+}
+
+// hubSuffix renders " (hub: Name)" for modcall/censor surfaces, or "".
+func hubSuffix(a *area.Area) string {
+	if name := hubLabel(a); name != "" {
+		return fmt.Sprintf(" (hub: %s)", name)
+	}
+	return ""
+}
+
+// addMusicEntry appends a track to the hub list and rebuilds the view. Returns
+// the new entry count and false when the configured cap is reached.
+func (h *Hub) addMusicEntry(entry string) (int, bool) {
+	limit := 200
+	if config != nil && config.MusicMaxEntries > 0 {
+		limit = config.MusicMaxEntries
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.music) >= limit {
+		return len(h.music), false
+	}
+	h.music = append(h.music, entry)
+	h.rebuildMusicViewLocked()
+	return len(h.music), true
+}
+
+// removeMusicEntry removes the entry at index (0-based). Returns the removed
+// text, or "" when the index is invalid.
+func (h *Hub) removeMusicEntry(index int) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if index < 0 || index >= len(h.music) {
+		return ""
+	}
+	removed := h.music[index]
+	h.music = append(h.music[:index], h.music[index+1:]...)
+	h.rebuildMusicViewLocked()
+	return removed
+}
+
+// clearMusic empties the hub's track list and rebuilds the view.
+func (h *Hub) clearMusic() {
+	h.mu.Lock()
+	h.music = nil
+	h.rebuildMusicViewLocked()
+	h.mu.Unlock()
+}
+
+// setReplaceMusic turns the replace/append behaviour on or off and rebuilds the
+// view. Returns the new state.
+func (h *Hub) setReplaceMusic(v bool) bool {
+	h.mu.Lock()
+	h.replaceMusic = v
+	h.rebuildMusicViewLocked()
+	h.mu.Unlock()
+	return v
+}
+
+// replaceMusicEnabled reports the current replace/append setting.
+func (h *Hub) replaceMusicEnabled() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.replaceMusic
+}
+
+// setDescription updates the hub's info text.
+func (h *Hub) setDescription(s string) {
+	h.mu.Lock()
+	h.description = s
+	h.mu.Unlock()
+}
+
+// setName updates the hub's display name (caller republishes the area list so
+// the expander entry reflects it).
+func (h *Hub) setName(s string) {
+	h.mu.Lock()
+	h.name = s
+	h.mu.Unlock()
+}
+
+
+
+
+
+
+

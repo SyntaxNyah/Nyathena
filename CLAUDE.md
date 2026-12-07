@@ -1346,6 +1346,98 @@ Both are `CM` commands in the 📝 Testimony help category, and are grantable to
 - Testimony recorder (`/testify`, `/testimony`, `/examine`, `/savetestimony`, `/loadtestimony`) — playback packets carry char id -1 so a replay never clears a live player's input
 - `/about` credits SyntaxNyah's fork and full credit to MangosArentLiterature's upstream Athena.
 
+## Hubs / GM controller (`enable_hub = true`)
+
+A hub is a player-run cluster of RP rooms layered over an existing area. There is
+no `/hub create`: a player runs `/gm` in an ordinary (non-lobby, see
+`hub_allow_lobby_claim`) area and **that area becomes the hub root**. The GM adds
+rooms with `/hub area add <name>`; added rooms are created with
+`area.NewAreaWithVoiceDefault` (inheriting the root's background, iniswap and
+no-interrupt settings) and appended to the live area list. Added rooms are never
+persisted: when the last GM leaves/disconnects the hub collapses and they are
+deleted.
+
+**Data model (`internal/athena/hub.go`).** `Hub` holds the root, the ordered room
+list, GM identities (IPIDs, so multiclients and reconnects behave), the hub music
+list + replace flag, hidden-count flag, description and collapse timer.
+`hubList`/`hubNextID` are guarded by `hubMu` (control plane only). Hot readers
+never take that lock:
+
+- `hubAreaIndexPtr atomic.Pointer[map[*area.Area]*Hub]` — area→hub, the same
+  snapshot pattern as `commandGrantsPtr` and `areaNamesPtr`. `hubForArea` is one
+  atomic load + map hit and is called by `punishmentSafeArea` and
+  `HasCMPermission` on every message.
+- `Hub.gmsPtr atomic.Pointer[map[string]struct{}]` — GM set snapshot;
+  `isGM`/`GMCount` are lock-free.
+- `Hub.musicView atomic.Pointer[[]string]` — the effective music list, pre-merged
+  with the server list when append mode is on. `setMusicList` calls
+  `rebuildHubMusicViews()` so `/reload` of music.txt rebuilds it too.
+
+**Area topology.** The old package global `areas` is now a copy-on-write store
+(`areaStoreMu`, `areaList()`, `setAreaList()`); production reads all go through
+`areaList()`/`areaListLen()`/`firstArea()`. `getAreaIndex` reads the published
+`areaIndexMap` under the store lock and falls back to a linear scan. Hub room
+add/remove/collapse are serialized by `areaTopologyMu` and
+`republishAreaTopologyLocked()` rebuilds `setAreaNames`, the SM packet blob,
+invalidates the SM JSON cache, broadcasts per-view `FA` lists and re-sends the
+player/CM/status/lock ARUPs.
+
+**Expansion without client changes.** AO2 has no tree widget; KFO fakes one by
+swapping `FA` and interpreting the click as an `MC` packet. Nyathena does the
+same in `pktAM` → `Client.handleHubListClick`:
+
+- A multi-room hub collapses to one `🌍[H<id>] …` entry in the area list
+  (`orderedAreaView`); added rooms are hidden from clients outside the hub.
+- Clicking the entry sets `hubBrowseHubID`, sends that client a temporary
+  `FA` list (`◀ Back to the area list` + real room names) and re-sends `FL`
+  without `arup`. Clicking a room falls through to the normal name-based area
+  change; clicking back restores the normal list.
+- Players inside a hub always see its rooms expanded. The collapsed list and each
+  expanded variant are serialized once per wire format via
+  `newPrebuilt`/`sendPrebuilt`; browse lists are built per click.
+- ARUP is a positional array over the global area list. Whenever any multi-room
+  hub exists, `hubArupAllowed()` is false and every client's `FL` omits `arup`
+  (exactly KFO's `viewlist.remove("arup")`) so the columns cannot misalign. It is
+  re-enabled when no multi-room hub remains.
+
+**GM lifecycle.** `/gm` claims an unclaimed area (`createHub`) or reclaims an
+existing hub during its grace window; `/gm <uids>`/`/gm *` nominates GMs already
+inside the hub; `/ungm` demotes (self allowed). GM identities are IPIDs; a
+player may GM only one hub (anti-hoarding, moderators exempt). On leaving a hub
+or disconnecting (`JoinArea` → `onClientAreaChanged`, and `clientCleanup`),
+`hubHandleClientDeparted` removes the identity when no client of that IPID
+remains inside; when that was the last GM, `scheduleHubCollapse` starts a
+`hub_gm_grace_seconds` timer (0 = immediate) with a warning, and `collapseHub`
+moves occupants to the root, removes the registry entry, deletes the added rooms,
+republishes everything (including a fresh `FM` for former members) and logs an
+audit line. `/hub close confirm` is the manual equivalent and `/hub transfer`
+hands ownership over. Hubs are intentionally in-memory only.
+
+**Punishment-free hubs.** `punishmentSafeArea(a)` (`punishment_kill_switch.go`)
+now returns true for any area owned by a live hub, so every existing
+punishment-system gate — `punishmentSafeBlocked`, `partitionPunishmentSafe`,
+`/silencebell`, `/randompunish`, custom-command world snapshots — treats hub
+rooms exactly like `antipunish = true` areas. `/leash` deliberately bypasses the
+normal antipunish check when applying `/dog`, so it has an explicit hub refusal.
+Real moderation (`/ban`, `/mute`, `/kick`) is untouched. Immunity ends with the
+hub because it is membership-based, not an area flag.
+
+**GM = CM inside the hub.** `Client.HasCMPermission` and the dispatcher's CM
+branch (`clientCanUseCommand`) both accept `clientIsHubGM(client)`, so a GM has
+the CM toolset in every room of their hub, including rooms added later. The CM
+ARUP column shows `Name (UID) [GM]` for hub GMs.
+
+**Moderation labels.** `pktModcall` appends ` (hub: Name)` to the `Area:` line and
+passes the hub to `webhook.PostModcall`, which adds a `Hub` embed field;
+`alertCensorTrip` uses the same suffix.
+
+**Commands/help.** `gm`, `ungm`, `hub`, `toggle_replace_music` are registered
+with `category: "hubs"` and `hubCmd: true`; `commandModeAllowed` hides/refuses
+them when `EnableHub` is false. `/help hubs` renders the category and `/help gm`
+renders the GM-controller guide (alias mapping happens before the per-command
+lookup). `/doc` now stores the full argument text and `/areadesc` accepts area
+CMs (it previously checked only DJ/MODIFY_AREA).
+
 ## Testing
 
 ```bash

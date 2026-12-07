@@ -153,15 +153,16 @@ func paint() {
 	b.WriteString(ansiBold)
 	b.WriteString("Areas\n")
 	b.WriteString(ansiReset)
-	if len(areas) == 0 {
+	if areaListLen() == 0 {
 		b.WriteString(ansiDim + "  (no areas loaded)\n" + ansiReset)
 	} else {
 		type row struct {
 			name  string
 			count int
 		}
-		rows := make([]row, 0, len(areas))
-		for _, a := range areas {
+		list := areaList()
+		rows := make([]row, 0, len(list))
+		for _, a := range list {
 			rows = append(rows, row{name: a.Name(), count: a.PlayerCount()})
 		}
 		sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
