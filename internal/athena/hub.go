@@ -1031,6 +1031,16 @@ func republishAreaTopologyLocked() {
 	setSMPacket(buildSMPacket(joined, getMusicList()))
 	invalidateSMJSONCache()
 	broadcastAreaLists()
+	// Movement is by area name, but clients also cache their area's numeric ID
+	// (PU). That ID is positional, so deleting an earlier dynamic room shifts
+	// every later one; re-send each joined client its current index after a
+	// topology change so nothing keeps a stale ID.
+	clients.ForEach(func(c *Client) {
+		if c.Uid() == -1 || c.Area() == nil {
+			return
+		}
+		c.Send(&aolib.PU{ID: c.Uid(), Type: aolib.PlayerDataTypeAreaID, Data: strconv.Itoa(getAreaIndex(c.Area()))})
+	})
 	sendPlayerArup()
 	sendCMArup()
 	sendStatusArup()
