@@ -1403,7 +1403,11 @@ same in `pktAM` → `Client.handleHubListClick`:
 **GM lifecycle.** `/gm` claims an unclaimed area (`createHub`) or reclaims an
 existing hub during its grace window; `/gm <uids>`/`/gm *` nominates GMs already
 inside the hub; `/ungm` demotes (self allowed). GM identities are IPIDs; a
-player may GM only one hub (anti-hoarding, moderators exempt). On leaving a hub
+player may GM only one hub (anti-hoarding, moderators exempt). `createHub`
+refuses protected rooms via `hubClaimBlockedReason`: punishment-safe
+(`antipunish` / `/punishmentsafe true`), `allow_cms = false` / `/allowcms false`,
+and admin-locked areas cannot become hubs, so the operator's safe spaces stay
+unclaimable (including by moderators). On leaving a hub
 or disconnecting (`JoinArea` → `onClientAreaChanged`, and `clientCleanup`),
 `hubHandleClientDeparted` removes the identity when no client of that IPID
 remains inside; when that was the last GM, `scheduleHubCollapse` starts a

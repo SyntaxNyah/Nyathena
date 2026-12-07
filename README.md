@@ -220,6 +220,10 @@ prints the GM-controller guide):
   A GM can cancel the countdown by returning and running `/gm`.
 - **Anti-hoarding:** one identity (IPID) may be GM of only one hub at a time;
   moderators are exempt.
+- **Protected areas cannot be claimed:** `/gm` refuses a punishment-safe
+  (`antipunish` / `/punishmentsafe true`) room, an area with `allow_cms = false`
+  (or `/allowcms false`), and an admin-locked room. Safe spaces therefore stay
+  unclaimable, even by moderators.
 - The lobby (area 0) cannot be claimed unless `hub_allow_lobby_claim = true`.
 
 Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,

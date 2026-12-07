@@ -38,7 +38,7 @@ func hubTestSetup(t *testing.T) (gm, target *Client, gmConn, targetConn *capture
 	resetHubRegistry()
 
 	lobby = area.NewArea(area.AreaData{Name: "Lobby"}, 2, 10, area.EviCMs)
-	root = area.NewArea(area.AreaData{Name: "Root Room"}, 2, 10, area.EviCMs)
+	root = area.NewArea(area.AreaData{Name: "Root Room", Allow_cms: true}, 2, 10, area.EviCMs)
 	extra = area.NewArea(area.AreaData{Name: "Extra Room"}, 2, 10, area.EviCMs)
 	setAreaList([]*area.Area{lobby, root, extra})
 
@@ -232,6 +232,58 @@ func TestDocKeepsFullTextAndAreaDescAllowsCM(t *testing.T) {
 	cmdAreaDesc(cm, []string{"full", "description"}, "")
 	if got := a.Description(); got != "full description" {
 		t.Fatalf("/areadesc stored %q — an area CM should be allowed", got)
+	}
+}
+
+func TestProtectedAreasCannotBeClaimed(t *testing.T) {
+	newTestClients(t)
+
+	origCfg := config
+	conf := settings.DefaultConfig()
+	conf.EnableHub = true
+	config = conf
+	origAreas := areaList()
+	t.Cleanup(func() {
+		config = origCfg
+		setAreaList(origAreas)
+		resetHubRegistry()
+	})
+	resetHubRegistry()
+
+	lobby := area.NewArea(area.AreaData{Name: "Lobby"}, 2, 10, area.EviCMs)
+	protected := area.NewArea(area.AreaData{Name: "Safe Room"}, 2, 10, area.EviCMs)
+	noCMs := area.NewArea(area.AreaData{Name: "No CM Room"}, 2, 10, area.EviCMs)
+	adminLocked := area.NewArea(area.AreaData{Name: "Locked Room"}, 2, 10, area.EviCMs)
+	setAreaList([]*area.Area{lobby, protected, noCMs, adminLocked})
+	protected.SetPunishmentSafe(true)
+	noCMs.SetCMsAllowed(false)
+	adminLocked.SetAdminLocked(true)
+
+	conn := &captureConn{}
+	gm := &Client{conn: conn, uid: 1, ipid: "gm-ip", area: protected, char: -1}
+	clients.AddClient(gm)
+	clients.RegisterUID(gm)
+
+	cmdGM(gm, nil, "")
+	if hubForArea(protected) != nil {
+		t.Fatal("a punishment-safe area became a hub")
+	}
+	if !strings.Contains(conn.String(), "protected") {
+		t.Fatalf("expected a protected-area refusal; got %q", conn.String())
+	}
+
+	conn.buf.Reset()
+	gm.SetArea(noCMs)
+	cmdGM(gm, nil, "")
+	if hubForArea(noCMs) != nil {
+		t.Fatal("an area that disallows CMs became a hub")
+	}
+
+	conn.buf.Reset()
+	gm.SetArea(adminLocked)
+	cmdGM(gm, nil, "")
+	if hubForArea(adminLocked) != nil {
+		t.Fatal("an admin-locked area became a hub")
 	}
 }
 
