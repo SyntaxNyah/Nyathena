@@ -329,6 +329,51 @@ func TestHubExportImportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGMRefusedWhenAreaHasCM(t *testing.T) {
+	newTestClients(t)
+
+	origCfg := config
+	conf := settings.DefaultConfig()
+	conf.EnableHub = true
+	config = conf
+	origAreas := areaList()
+	t.Cleanup(func() {
+		config = origCfg
+		setAreaList(origAreas)
+		resetHubRegistry()
+	})
+	resetHubRegistry()
+
+	lobby := area.NewArea(area.AreaData{Name: "Lobby"}, 2, 10, area.EviCMs)
+	room := area.NewArea(area.AreaData{Name: "CM Room", Allow_cms: true}, 2, 10, area.EviCMs)
+	setAreaList([]*area.Area{lobby, room})
+
+	conn := &captureConn{}
+	ownerConn := &captureConn{}
+	visitor := &Client{conn: conn, uid: 1, ipid: "visitor-ip", area: room, char: -1}
+	owner := &Client{conn: ownerConn, uid: 2, ipid: "owner-ip", area: room, char: -1}
+	for _, c := range []*Client{visitor, owner} {
+		clients.AddClient(c)
+		clients.RegisterUID(c)
+	}
+	room.AddCM(owner.Uid())
+
+	// A visitor cannot take a room that already has a CM.
+	cmdGM(visitor, nil, "")
+	if hubForArea(room) != nil {
+		t.Fatal("a visitor claimed a room that already had a CM")
+	}
+	if !strings.Contains(conn.String(), "already run by a CM") {
+		t.Fatalf("expected the CM-owns-this-room refusal; got %q", conn.String())
+	}
+
+	// The room's own CM can claim it.
+	cmdGM(owner, nil, "")
+	if hubForArea(room) == nil {
+		t.Fatalf("the room's CM could not claim their own room; got %q", ownerConn.String())
+	}
+}
+
 func TestOnlyNoCMAreasCannotBeClaimed(t *testing.T) {
 	newTestClients(t)
 

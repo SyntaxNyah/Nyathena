@@ -496,17 +496,30 @@ func removeHubLocked(h *Hub) {
 	}
 }
 
-// hubClaimBlockedReason returns why a may not be turned into a hub, or "".
-// The only hub-claim protection is the area's CM rule: a room users cannot /cm
-// in (allow_cms = false / /allowcms false) cannot become a hub either.
+// hubClaimBlockedReason returns why c may not turn a into a hub, or "".
+// Two rules protect a room:
+//   - the area's CM rule: a room users cannot /cm in (allow_cms = false /
+//     /allowcms false) cannot become a hub either;
+//   - an existing CM owns the room: if the area already has a CM, only that CM
+//     may claim it as a hub. A visitor cannot walk in and take a CM's room.
+//
 // Punishment-safe (antipunish) and admin-locked rooms are claimable when they
 // allow CMs; they are not treated as protected for hub purposes.
-func hubClaimBlockedReason(a *area.Area) string {
+func hubClaimBlockedReason(a *area.Area, c *Client) string {
 	if a == nil {
 		return "You are not in an area."
 	}
 	if !a.CMsAllowed() {
 		return "This area does not allow CMs and cannot become a hub. Use /gm new [name] to create your own room."
+	}
+	if cms := a.CMs(); len(cms) > 0 {
+		claimerIsCM := false
+		if c != nil {
+			claimerIsCM = a.HasCM(c.Uid())
+		}
+		if !claimerIsCM {
+			return "This area is already run by a CM, and a CM's room is theirs. Use /gm new [name] to create your own room."
+		}
 	}
 	return ""
 }
@@ -515,7 +528,7 @@ func hubClaimBlockedReason(a *area.Area) string {
 // message ("" on success). The caller is responsible for the announcement and
 // for republishing, so a failed claim never disturbs the area list.
 func createHub(c *Client, root *area.Area) (*Hub, string) {
-	if reason := hubClaimBlockedReason(root); reason != "" {
+	if reason := hubClaimBlockedReason(root, c); reason != "" {
 		return nil, reason
 	}
 	maxHubs := 50

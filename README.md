@@ -236,9 +236,11 @@ prints the GM-controller guide):
 - **Anti-hoarding:** one identity (IPID) may be GM of only one hub at a time;
   moderators are exempt.
 - **Only no-CM rooms are protected from `/gm`:** a room users cannot `/cm` in
-  (`allow_cms = false` / `/allowcms false`) cannot become a hub. Punishment-safe
-  (`antipunish` / `/punishmentsafe true`) and admin-locked rooms are claimable
-  when they allow CMs; `/gm new [name]` remains the fallback for no-CM rooms.
+  (`allow_cms = false` / `/allowcms false`) cannot become a hub. A room that
+  already has a CM belongs to that CM — only that CM can claim it as a hub; a
+  visitor is refused. Punishment-safe (`antipunish` / `/punishmentsafe true`)
+  and admin-locked rooms are claimable when they allow CMs; `/gm new [name]`
+  remains the fallback for rooms someone else owns or that disallow CMs.
 - The lobby (area 0) cannot be claimed unless `hub_allow_lobby_claim = true`.
 
 Config (`[Hubs]` in `config.toml`): `enable_hub` (default `false`; when off,
