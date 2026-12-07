@@ -203,6 +203,11 @@ prints the GM-controller guide):
   archetypes, curses, traps, `/stack`, `/charcurse`, `/leash`, …) can be applied
   to a player standing there. Real moderation (`/ban`, `/mute`, `/kick`) still
   works. The immunity ends the moment the hub collapses.
+- **Logging survives the hub:** activity in an added room is written into the
+  **hub root's** report buffer and area-log file, with a `[hub room: <name>]`
+  marker on the line. Deleting the room or collapsing the hub therefore cannot
+  delete the only copy of what happened in it, and `/arealog disable` on the
+  root silences the whole hub. Modcall reports are filed under the root too.
 - **Moderation visibility:** modcalls and censor-trip alerts show both the area
   and the hub (`Area: Blue Archive (hub: Koharu's Hub)`), and the Discord
   modcall embed gains a `Hub` field.

@@ -1937,7 +1937,10 @@ func pktModcall(client *Client, p *aolib.Packet) {
 			logger.LogError(err.Error())
 		}
 	}
-	logger.WriteReport(client.Area().Name(), client.Area().Buffer())
+	reportArea := logTargetArea(client.Area())
+	if reportArea != nil {
+		logger.WriteReport(reportArea.Name(), reportArea.Buffer())
+	}
 }
 
 // Handles SETCASE#%

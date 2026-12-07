@@ -235,6 +235,43 @@ func TestDocKeepsFullTextAndAreaDescAllowsCM(t *testing.T) {
 	}
 }
 
+func TestHubRoomActivityLogsToRootAndSurvivesCollapse(t *testing.T) {
+	gm, target, _, _, _, root, _ := hubTestSetup(t)
+	cmdGM(gm, nil, "")
+	h := hubForArea(root)
+	cmdHubArea(gm, []string{"add", "Log Room"})
+	var room *area.Area
+	for _, a := range h.Areas() {
+		if a.Name() == "Log Room" {
+			room = a
+		}
+	}
+	if room == nil {
+		t.Fatal("Log Room missing")
+	}
+	target.SetArea(room)
+
+	addToBuffer(target, "IC", "evidence line", false)
+
+	buf := strings.Join(root.Buffer(), "\n")
+	if !strings.Contains(buf, "evidence line") {
+		t.Fatalf("activity in a hub room did not reach the root buffer: %q", buf)
+	}
+	if !strings.Contains(buf, "[hub room: Log Room]") {
+		t.Fatalf("root log line lost the room attribution: %q", buf)
+	}
+	if got := room.Buffer(); len(got) != 0 {
+		t.Fatalf("hub room kept its own buffer instead of logging to the root: %v", got)
+	}
+
+	collapseHub(h, "test collapse")
+
+	buf = strings.Join(root.Buffer(), "\n")
+	if !strings.Contains(buf, "evidence line") {
+		t.Fatalf("collapsing the hub deleted the logged evidence: %q", buf)
+	}
+}
+
 func TestHubBrowserSwapsAreaList(t *testing.T) {
 	gm, _, gmConn, _, _, root, _ := hubTestSetup(t)
 	cmdGM(gm, nil, "")

@@ -106,7 +106,11 @@ func ListenInput() {
 			}
 			for _, a := range areaList() {
 				if a.Name() == cmd[1] {
-					logger.LogInfo(strings.Join(a.Buffer(), "\n"))
+					target := logTargetArea(a)
+					logger.LogInfo(strings.Join(target.Buffer(), "\n"))
+					if target != a {
+						logger.LogInfo("(hub room: logs are stored in the hub root, " + target.Name() + ")")
+					}
 				}
 			}
 		case "punishment":

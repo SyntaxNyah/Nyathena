@@ -1036,6 +1036,13 @@ var logBufPool = sync.Pool{
 func addToBuffer(client *Client, action string, message string, audit bool) {
 	now := time.Now().UTC().Format("15:04:05")
 	snap := client.logSnapshot()
+	// Hub-created rooms log into the hub root, so collapse/removal can never
+	// delete the only copy of what happened in them. The room name is kept in
+	// the line so the moved entry still says where it happened.
+	logArea := logTargetArea(snap.area)
+	if logArea != nil && logArea != snap.area && snap.area != nil {
+		message += fmt.Sprintf(" [hub room: %s]", snap.area.Name())
+	}
 
 	b := logBufPool.Get().(*strings.Builder)
 	b.Reset()
@@ -1053,13 +1060,14 @@ func addToBuffer(client *Client, action string, message string, audit bool) {
 	s := b.String()
 	// Only add to the in-memory buffer when log silencing is not active, so that
 	// messages sent during a silence window are never included in modcall reports
-	// or webhook posts.
-	if !snap.area.LogSilenced() {
-		snap.area.UpdateBuffer(s)
+	// or webhook posts. A hub room's log target is its root, whose silence flag
+	// governs the whole hub.
+	if logArea != nil && !logArea.LogSilenced() {
+		logArea.UpdateBuffer(s)
 	}
 
 	// Write to area-specific log file if area logging is enabled and not silenced.
-	if logger.EnableAreaLogging && !snap.area.LogSilenced() {
+	if logger.EnableAreaLogging && logArea != nil && !logArea.LogSilenced() {
 		b.Reset()
 		b.WriteByte('[')
 		b.WriteString(now)
@@ -1084,7 +1092,7 @@ func addToBuffer(client *Client, action string, message string, audit bool) {
 		// rename itself is still visible in-line as a CMD log entry (see
 		// cmdAreaRename), so nothing about the change is lost, it just never
 		// gets its own folder.
-		logger.WriteAreaLog(snap.area.DefaultName(), b.String())
+		logger.WriteAreaLog(logArea.DefaultName(), b.String())
 	}
 
 	logBufPool.Put(b)

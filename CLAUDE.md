@@ -1431,6 +1431,15 @@ ARUP column shows `Name (UID) [GM]` for hub GMs.
 passes the hub to `webhook.PostModcall`, which adds a `Hub` embed field;
 `alertCensorTrip` uses the same suffix.
 
+**Logging is tied to the hub root.** `logTargetArea` redirects every buffer and
+area-log write for a hub-created room to the hub's root area, so deleting a room
+(with `/hub area remove`) or collapsing the whole hub can never delete the only
+copy of what happened in it. The redirected line keeps a
+`[hub room: <name>]` marker for attribution, in-memory modcall reports are built
+from the root's buffer, and the root's `/arealog` silence flag governs the whole
+hub. `/modcall` from any hub room therefore files the report under the root
+area's name.
+
 **Commands/help.** `gm`, `ungm`, `hub`, `toggle_replace_music` are registered
 with `category: "hubs"` and `hubCmd: true`; `commandModeAllowed` hides/refuses
 them when `EnableHub` is false. `/help hubs` renders the category and `/help gm`

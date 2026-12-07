@@ -1144,6 +1144,24 @@ func hubSuffix(a *area.Area) string {
 	return ""
 }
 
+// logTargetArea returns the area whose report buffer and area-log file should
+// receive activity from a. Rooms created inside a hub log into the hub's root:
+// added rooms are ephemeral (collapse deletes them), and logging them locally
+// would delete the only copy of what happened there along with the room. The
+// root's own log-silencing flag therefore governs the whole hub.
+func logTargetArea(a *area.Area) *area.Area {
+	if a == nil {
+		return nil
+	}
+	if h := hubForArea(a); h != nil {
+		if root := h.Root(); root != nil {
+			return root
+		}
+	}
+	return a
+}
+
+
 // addMusicEntry appends a track to the hub list and rebuilds the view. Returns
 // the new entry count and false when the configured cap is reached.
 func (h *Hub) addMusicEntry(entry string) (int, bool) {
