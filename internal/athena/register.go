@@ -33,6 +33,10 @@ func init() {
 	// canonical spec.
 	packetutil.RegisterLocal("PI", playerInfoCodec())
 
+	// TP is the third JSON-only extension: an authoritative area/hub topology
+	// snapshot. Outbound-only and outside the canonical spec, like GP/PI.
+	packetutil.RegisterLocal("TP", topologyCodec())
+
 	// Voice chat (VS_*) — removed from the canonical spec (aa8d0fb); registered
 	// here as Nyathena server extensions, both-wire like TT.
 	packetutil.Register[*VS_CAPS]("VS_CAPS", vsCapsCodec())

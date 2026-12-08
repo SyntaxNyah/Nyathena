@@ -181,7 +181,7 @@ func serverFeatures(withArup bool) []string {
 		"noencryption", "yellowtext", "prezoom", "flipping", "customobjections",
 		"fastloading", "deskmod", "evidence", "cccc_ic_support", "casing_alerts",
 		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
-		"expanded_desk_mods", "auth_packet", "grouppair",
+		"expanded_desk_mods", "auth_packet", "grouppair", "topology",
 	}
 	if withArup {
 		features = append(features, "arup")
@@ -302,6 +302,9 @@ func pktReqDone(client *Client, _ *aolib.Packet) {
 	if lobby == nil {
 		return
 	}
+	// Give JSON clients the authoritative area/hub snapshot before the first
+	// FA. FantaCode clients get nothing here and keep the normal SM/FA flow.
+	sendTopologyToClient(client)
 	client.JoinArea(lobby)
 	client.Send(&aolib.DONE{})
 	// Send BN after DONE so WebAO's viewport is fully initialized before the

@@ -1309,6 +1309,7 @@ func broadcastAreaLists() {
 	if !hubViewEnabled() {
 		broadcastToAllOnce(&aolib.FA{Areas: allAreaNames()})
 		broadcastFeatureLists()
+		broadcastTopology()
 		return
 	}
 	hubs := hubListSnapshot()
@@ -1335,6 +1336,7 @@ func broadcastAreaLists() {
 		c.sendPrebuilt(pb.forClient(c))
 	})
 	broadcastFeatureLists()
+	broadcastTopology()
 }
 
 // broadcastFeatureLists re-sends FL to everyone. With arup disabled whenever a
