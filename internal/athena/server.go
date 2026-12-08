@@ -1244,7 +1244,7 @@ func broadcastPlayerJoin(client *Client) {
 	broadcastToAllBatch(packets)
 }
 
-// broadcastIPIDToMods sends a player's IPID (PU type 4) to every currently
+// broadcastIPIDToMods sends a player's identifiers to every currently
 // connected client the server has itself verified holds BAN_INFO —
 // moderators. This must never go through broadcastToAll: that fans one
 // identical packet to every client with no per-recipient check, which would
@@ -1253,10 +1253,23 @@ func broadcastPlayerJoin(client *Client) {
 // (hasBanInfo in cmdPlayers) before including IPID in its own reply.
 func broadcastIPIDToMods(uid int, ipid string) {
 	clients.ForEach(func(c *Client) {
-		if c.Uid() != -1 && permissions.HasPermission(c.Perms(), permissions.PermissionField["BAN_INFO"]) {
-			c.SendPacket("PU", strconv.Itoa(uid), "4", ipid)
+		if c.Uid() == -1 || !permissions.HasPermission(c.Perms(), permissions.PermissionField["BAN_INFO"]) {
+			return
 		}
+		sendPlayerIdentity(c, uid, ipid)
 	})
+}
+
+// sendPlayerIdentity delivers one player's UID/IPID pair to a moderator.
+// JSON clients get the PI custom packet (the only form aolib-ts can decode);
+// FantaCode clients keep the legacy PU type-4 IPID slot so desktop AO2 mods are
+// unchanged. Callers must already have verified BAN_INFO.
+func sendPlayerIdentity(recipient *Client, uid int, ipid string) {
+	if recipient.JSONMode() {
+		recipient.Send(&PlayerInfo{UID: uid, IPID: ipid})
+		return
+	}
+	recipient.SendPacket("PU", strconv.Itoa(uid), "4", ipid)
 }
 
 // sendModIPIDsToClient backfills every currently-joined, non-hidden player's
@@ -1273,7 +1286,7 @@ func sendModIPIDsToClient(newClient *Client) {
 		if c.Uid() == -1 || c == newClient || c.Hidden() {
 			return
 		}
-		newClient.SendPacket("PU", strconv.Itoa(c.Uid()), "4", c.Ipid())
+		sendPlayerIdentity(newClient, c.Uid(), c.Ipid())
 	})
 }
 

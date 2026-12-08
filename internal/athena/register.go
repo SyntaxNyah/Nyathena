@@ -28,6 +28,11 @@ func init() {
 	// the both-wire Register) is the right registration.
 	packetutil.RegisterLocal("GP", gpCodec())
 
+	// PI is the second JSON-only extension: one player's UID/IPID pair for
+	// moderators. Like GP it is outbound-only and deliberately outside the
+	// canonical spec.
+	packetutil.RegisterLocal("PI", playerInfoCodec())
+
 	// Voice chat (VS_*) — removed from the canonical spec (aa8d0fb); registered
 	// here as Nyathena server extensions, both-wire like TT.
 	packetutil.Register[*VS_CAPS]("VS_CAPS", vsCapsCodec())
