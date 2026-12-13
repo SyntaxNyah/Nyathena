@@ -3,6 +3,7 @@ package athena
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -10,10 +11,10 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
 )
 
-// cmlArgument is one argument slot of a command form, matching the key names
-// of Akashi's command-packet argument description (protocol/ao2/chat.h
-// CommandArgument). Nyathena derives every argument from the registry usage
-// string, so optional keys are omitted whenever they would be defaults.
+// cmlArgument is one argument slot of a command form, matching the key names of
+// Akashi's CommandRegistry::describeForm (and, for its optional keys, the
+// Argument fields it inserts). Nyathena derives every argument from the registry
+// usage string, so optional keys are omitted whenever they would be defaults.
 type cmlArgument struct {
 	Name        string   `json:"name"`
 	Type        string   `json:"type"`
@@ -42,22 +43,23 @@ type cmlCommand struct {
 	Forms       []cmlForm `json:"forms"`
 }
 
-// CML is Nyathena's fourth JSON-only custom packet, after GP, PI and TP. It is
-// the Akashi "command packets" extension: the command list a client may use.
+// CML is Akashi's command-list protocol packet (HEADER_CML, FL feature
+// "command_packets"), ported 1:1 onto Nyathena. It is an ordinary AO2 packet,
+// not a JSON-envelope extension like GP/PI/TP:
 //
-// Protocol:
+//   - A client asks for the list (and subscribes to its changes) by sending an
+//     empty CML packet. Akashi's CommandListHandler ignores the contents; the
+//     request itself is the subscription.
+//   - The server answers with one CML whose fields are the commands the client
+//     can use: each field is one compact JSON object, exactly as Akashi's
+//     CommandListToClient carries them (QStringList commands → '#'-separated
+//     fields on the FantaCode wire).
+//   - The list is re-sent only when it actually changed (Akashi's
+//     CommandListSender compares against the last sent list).
 //
-//   - The server advertises the FL feature "command_packets" in serverFeatures.
-//   - A client asks for the list by sending an empty JSON frame
-//     {"$header":"CML"}; it receives one CML immediately and a fresh one
-//     whenever the list changes (area move, permission/role change, grant
-//     change, hub topology change).
-//   - Commands is one compact JSON object per command (Akashi's wire shape:
-//     an array of strings, not an array of objects).
-//
-// CML is not part of the aolib/AO spec. It is registered locally through
-// packetutil and only ever sent to JSON-mode clients that asked for it;
-// FantaCode AO2 clients keep their existing /help behavior.
+// Nyathena registers CML through packetutil only because aolib does not model
+// this Akashi extension yet; on the wire it is a normal `CML#…#%` packet, so
+// any AO2 client (FantaCode or Nyathena's JSON transport) can read it.
 type CML struct {
 	Commands []string `json:"commands"`
 }
@@ -65,12 +67,20 @@ type CML struct {
 // Header returns the wire header "CML".
 func (p *CML) Header() string { return "CML" }
 
-// Args is unused: CML is JSON-only and never encoded as FantaCode.
-func (p *CML) Args() []string { return nil }
+// Args returns one field per command: the FantaCode wire form of
+// CommandListToClient (ao2::CommandListToClient::write() -> Packet(HEADER_CML,
+// commands)).
+func (p *CML) Args() []string { return p.Commands }
 
-// cmlCodec registers CML's JSON-only outbound form.
+// cmlCodec registers CML's outbound forms. The FantaCode form is the packet's
+// fields verbatim (AO2 escaping is applied by the Send path, exactly like every
+// other packet); the JSON form is Nyathena's JSON-transport mapping of the same
+// packet.
 func cmlCodec() packetutil.Codec {
 	return packetutil.Codec{
+		EncodeFanta: func(p any) ([]string, error) {
+			return p.(*CML).Commands, nil
+		},
 		EncodeJSON: func(p any) ([]byte, error) {
 			return json.Marshal(p.(*CML))
 		},
@@ -165,11 +175,11 @@ func describeCommandJSON(name string, cmd Command) (string, error) {
 	return string(raw), nil
 }
 
-// sendCMLToClient sends the command list to one JSON client. Only joined JSON
-// clients ever receive it; FantaCode clients would have no way to read the
-// custom header, and a pre-join client has no stable permission state yet.
+// sendCMLToClient answers one CML request: it sends the list unconditionally
+// (Akashi's CommandListSender::sendTo) and records it for change detection.
+// Only joined clients have a stable permission state to describe.
 func sendCMLToClient(c *Client) {
-	if c == nil || c.Uid() == -1 || !c.JSONMode() {
+	if c == nil || c.Uid() == -1 {
 		return
 	}
 	list, err := buildCommandList(c)
@@ -177,18 +187,33 @@ func sendCMLToClient(c *Client) {
 		logger.LogErrorf("%v", err)
 		return
 	}
+	c.cmlMu.Lock()
+	c.cmlSent = list.Commands
+	c.cmlMu.Unlock()
 	c.Send(list)
 }
 
-// resendCML re-sends the command list to one client after a change that can
-// affect it. It is a no-op unless the client actually asked for CML, so the
-// hooks that call it (SetPerms, JoinArea, ...) never cost a non-subscriber
-// anything.
+// resendCML re-sends the command list to one subscriber after a change that can
+// affect it. Mirrors Akashi's CommandListSender::sendChanges: the list is
+// rebuilt and only sent when it differs from the one the client already has.
 func resendCML(c *Client) {
-	if c == nil || !c.wantsCML.Load() {
+	if c == nil || !c.wantsCML.Load() || c.Uid() == -1 {
 		return
 	}
-	sendCMLToClient(c)
+	list, err := buildCommandList(c)
+	if err != nil {
+		logger.LogErrorf("%v", err)
+		return
+	}
+	c.cmlMu.Lock()
+	changed := !slices.Equal(c.cmlSent, list.Commands)
+	if changed {
+		c.cmlSent = list.Commands
+	}
+	c.cmlMu.Unlock()
+	if changed {
+		c.Send(list)
+	}
 }
 
 // resendCMLToAll re-sends the command list to every subscribed client after a
@@ -284,9 +309,19 @@ func scanArguments(s string) ([]cmlArgument, error) {
 			if err != nil {
 				return nil, err
 			}
-			arg := cmlArgument{Type: "text", Optional: s[i] == '['}
+			arg := cmlArgument{Optional: s[i] == '['}
 			arg.Name, arg.Choices = argumentName(inner)
 			arg.Rest = rest || strings.Contains(inner, "...")
+			// Akashi's describe(): a choice advertises its values as
+			// "one of these: …", and everything Nyathena derives from a usage
+			// string is otherwise a text argument.
+			if len(arg.Choices) > 0 {
+				arg.Type = "choice"
+				arg.Description = "one of these: " + strings.Join(arg.Choices, ", ")
+			} else {
+				arg.Type = "text"
+				arg.Description = "a text"
+			}
 			args = append(args, arg)
 			i = next
 		case s[i] == '-' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t'):
@@ -296,7 +331,7 @@ func scanArguments(s string) ([]cmlArgument, error) {
 				j++
 			}
 			if j > i+1 { // a lone "-" is punctuation, not a flag
-				args = append(args, cmlArgument{Name: s[i:j], Type: "text"})
+				args = append(args, cmlArgument{Name: s[i:j], Type: "text", Description: "a text"})
 			}
 			i = j
 		default:

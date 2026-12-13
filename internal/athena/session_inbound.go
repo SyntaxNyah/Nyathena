@@ -83,13 +83,17 @@ func (client *Client) registerInbound() {
 // PW (password) are the two FantaCode headers aolib's canonical registry
 // doesn't model in this direction; everything else is dropped.
 //
-// CML is the one inbound extension request: any frame with that header is a
-// client asking for the command list (normally an empty {"$header":"CML"}
-// JSON frame), which also subscribes it to future refreshes. The request is
-// accepted regardless of wire framing; only JSON-mode clients can ever receive
-// the list, so a stray FantaCode request is recorded but harmless.
+// CML is the one inbound extension request: an empty CML packet (FantaCode
+// "CML#%", or {"$header":"CML"} on the JSON transport) asks for the command
+// list and subscribes the client to its changes, exactly like Akashi's
+// CommandListHandler, which ignores the packet's contents. Like that handler
+// (registered with permission::user), the request only counts after the client
+// has joined.
 func (client *Client) handleUnknownHeader(header string, wire []byte) {
 	if header == "CML" {
+		if client.Uid() == -1 {
+			return
+		}
 		client.wantsCML.Store(true)
 		sendCMLToClient(client)
 		return

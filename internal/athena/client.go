@@ -602,13 +602,19 @@ type Client struct {
 	// lock-free via atomic.Bool.
 	jsonMode atomic.Bool
 
-	// wantsCML is set when the client asks for the CML command list (an empty
-	// JSON {"$header":"CML"} frame). Subscription, not capability: the FL
-	// feature "command_packets" only announces that the server could answer,
+	// wantsCML is set when the client asks for the command list (an empty CML
+	// packet, Akashi's CommandListHandler). Subscription, not capability: the
+	// FL feature "command_packets" only announces that the server could answer,
 	// matching Akashi's opt-in model. Lock-free because the resend hooks
-	// (SetPerms, JoinArea, console grants) poll it on paths that must stay
-	// cheap for non-subscribers.
+	// (SetPerms, JoinArea, ...) poll it on paths that must stay cheap for
+	// non-subscribers.
 	wantsCML atomic.Bool
+
+	// cmlMu guards cmlSent, the command list last sent to this client. Akashi's
+	// CommandListSender only re-sends when the list changed; Nyathena does the
+	// same comparison here instead of keeping a sender-side map.
+	cmlMu   sync.Mutex
+	cmlSent []string
 
 	// sess is the aolib session representing this remote client: it decodes
 	// inbound frames (Fanta/JSON auto-detected) and dispatches them to the
@@ -1957,9 +1963,9 @@ func (client *Client) SupportsFeature(name string) bool {
 	return client.features[name]
 }
 
-// WantsCML reports whether the client asked for the CML command list. It is a
-// subscription flag, independent of JSONMode: only subscribed JSON clients are
-// re-sent the list when their usable commands change.
+// WantsCML reports whether the client asked for the command list. It is a
+// subscription flag: only subscribed clients are re-sent CML when their usable
+// commands change.
 func (client *Client) WantsCML() bool {
 	return client.wantsCML.Load()
 }

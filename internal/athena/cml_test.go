@@ -91,6 +91,10 @@ func TestCMLCoversEveryRegisteredCommand(t *testing.T) {
 				if arg.Type == "" {
 					t.Errorf("command %q argument %q has no type", cmd.Name, arg.Name)
 				}
+				// Akashi's describeForm always inserts a description.
+				if arg.Description == "" {
+					t.Errorf("command %q argument %q has no description", cmd.Name, arg.Name)
+				}
 			}
 		}
 	}
@@ -145,13 +149,17 @@ func TestCMLParseCommandUsage(t *testing.T) {
 			name:     "required and optional",
 			usage:    "Usage: /jail <uid> [area_id] [-d duration] [-r reason]",
 			forms:    1,
-			firstArg: cmlArgument{Name: "uid", Type: "text"},
+			firstArg: cmlArgument{Name: "uid", Type: "text", Description: "a text"},
 		},
 		{
-			name:     "choices",
-			usage:    "Usage: /allowcms <true|false>",
-			forms:    1,
-			firstArg: cmlArgument{Name: "true|false", Type: "text", Choices: []string{"true", "false"}},
+			name:  "choices",
+			usage: "Usage: /allowcms <true|false>",
+			forms: 1,
+			firstArg: cmlArgument{
+				Name: "true|false", Type: "choice",
+				Description: "one of these: true, false",
+				Choices:     []string{"true", "false"},
+			},
 		},
 		{
 			name:     "top-level alternatives",
@@ -179,7 +187,7 @@ func TestCMLParseCommandUsage(t *testing.T) {
 				t.Fatalf("form %+v has no arguments", forms[0])
 			}
 			got := forms[0].Arguments[0]
-			if got.Name != tc.firstArg.Name || got.Type != tc.firstArg.Type {
+			if got.Name != tc.firstArg.Name || got.Type != tc.firstArg.Type || got.Description != tc.firstArg.Description {
 				t.Errorf("first argument = %+v, want %+v", got, tc.firstArg)
 			}
 			if len(tc.firstArg.Choices) > 0 {
@@ -242,7 +250,62 @@ func TestCMLRestAndFlags(t *testing.T) {
 	}
 }
 
-func TestCMLJSONOnlyEncode(t *testing.T) {
+// TestCMLFantaWire pins the 1:1 Akashi wire: a client asks with an empty CML
+// packet ("CML#%"), and the answer is an ordinary AO2 packet whose fields are
+// the compact JSON command objects — never a JSON envelope.
+func TestCMLFantaWire(t *testing.T) {
+	initCommands()
+	cmlAllFeaturesConfig(t)
+
+	conn := &capturingConn{}
+	c := cmlAllPermsClient(conn) // FantaCode client: jsonMode stays false
+	c.handleUnknownHeader("CML", []byte("CML#%"))
+	if !c.WantsCML() {
+		t.Fatal("client did not subscribe after sending an empty CML packet")
+	}
+	frames := conn.snapshot()
+	if len(frames) != 1 {
+		t.Fatalf("request produced %d frames, want one CML: %v", len(frames), frames)
+	}
+	frame := frames[0]
+	if !strings.HasPrefix(frame, "CML#") || !strings.HasSuffix(frame, "#%") {
+		t.Fatalf("frame = %q, want Akashi's CML#<json>...#%% shape", frame)
+	}
+	if strings.Contains(frame, "$header") {
+		t.Errorf("frame = %q, want no JSON envelope header", frame)
+	}
+	body := strings.TrimSuffix(strings.TrimPrefix(frame, "CML#"), "#%")
+	fields := strings.Split(body, "#")
+	if len(fields) != len(Commands) {
+		t.Fatalf("frame has %d command fields, want %d", len(fields), len(Commands))
+	}
+	for _, field := range fields {
+		var cmd cmlCommand
+		if err := json.Unmarshal([]byte(field), &cmd); err != nil {
+			t.Fatalf("field %q is not a JSON command object: %v", field, err)
+		}
+	}
+}
+
+// TestCMLFantaEscaping mirrors Akashi's protocol round-trip test
+// (CommandListToClient{.commands = {"{\"name\":\"50% & #\"}", "{}"}}): a field's
+// content must survive AO2 escaping on the way out.
+func TestCMLFantaEscaping(t *testing.T) {
+	conn := &capturingConn{}
+	c := &Client{conn: conn, uid: 1, char: -1}
+	c.Send(&CML{Commands: []string{`{"name":"x & y # 50% $z"}`}})
+	frames := conn.snapshot()
+	if len(frames) != 1 {
+		t.Fatalf("got %d frames, want one CML: %v", len(frames), frames)
+	}
+	want := `CML#{"name":"x <and> y <num> 50<percent> <dollar>z"}#%`
+	if frames[0] != want {
+		t.Fatalf("frame = %q, want %q", frames[0], want)
+	}
+}
+
+// TestCMLJSONEncode pins Nyathena's JSON-transport mapping of the same packet.
+func TestCMLJSONEncode(t *testing.T) {
 	list := &CML{Commands: []string{`{"name":"about"}`, `{"name":"daily"}`}}
 	raw, err := packetutil.Encode(list, aolib.WireJSON)
 	if err != nil {
@@ -263,10 +326,10 @@ func TestCMLJSONOnlyEncode(t *testing.T) {
 	}
 }
 
-// TestCMLRequestSubscribes covers the inbound half: an empty JSON CML frame
-// subscribes the client and answers with a list, and later changes re-send it
-// only to subscribers.
-func TestCMLRequestSubscribes(t *testing.T) {
+// TestCMLRequestSubscribesAndDeduplicates covers the request half and Akashi's
+// change detection: the list is re-sent only when it actually differs from the
+// one the client already has.
+func TestCMLRequestSubscribesAndDeduplicates(t *testing.T) {
 	initCommands()
 	cmlAllFeaturesConfig(t)
 	origClients := clients
@@ -274,11 +337,13 @@ func TestCMLRequestSubscribes(t *testing.T) {
 	t.Cleanup(func() { clients = origClients })
 
 	conn := &capturingConn{}
-	c := cmlAllPermsClient(conn)
+	c := &Client{conn: conn, uid: 1, char: -1}
+	c.area = makeTestArea("CML Lobby")
 	c.jsonMode.Store(true)
 	clients.AddClient(c)
 	clients.RegisterUID(c)
 
+	// Ask the way a JSON-transport client does.
 	c.handleUnknownHeader("CML", []byte(`{"$header":"CML"}`))
 	if !c.WantsCML() {
 		t.Fatal("client did not subscribe after sending a CML request")
@@ -287,55 +352,74 @@ func TestCMLRequestSubscribes(t *testing.T) {
 	if len(frames) != 1 {
 		t.Fatalf("request produced %d frames, want one CML: %v", len(frames), frames)
 	}
-	var first struct {
+	var plainList struct {
 		Header   string   `json:"$header"`
 		Commands []string `json:"commands"`
 	}
-	if err := json.Unmarshal([]byte(frames[0]), &first); err != nil {
+	if err := json.Unmarshal([]byte(frames[0]), &plainList); err != nil {
 		t.Fatalf("first frame is not JSON: %q (%v)", frames[0], err)
 	}
-	if first.Header != "CML" || len(first.Commands) != len(Commands) {
-		t.Fatalf("first frame = header %q, %d commands; want CML with %d", first.Header, len(first.Commands), len(Commands))
+	if plainList.Header != "CML" || len(plainList.Commands) == 0 {
+		t.Fatalf("first frame = header %q with %d commands, want a non-empty CML", plainList.Header, len(plainList.Commands))
+	}
+	playerCount := len(plainList.Commands)
+
+	// Same permissions: the list is unchanged, so nothing is re-sent.
+	c.SetPerms(0)
+	if got := conn.snapshot(); len(got) != 1 {
+		t.Fatalf("unchanged list was re-sent: %v", got)
 	}
 
-	// A permission change re-sends the list to the subscriber.
+	// A real permission change alters the list and re-sends exactly once.
+	c.SetPerms(math.MaxUint64)
+	frames = conn.snapshot()
+	if len(frames) != 2 {
+		t.Fatalf("permission change produced %d frames, want two: %v", len(frames), frames)
+	}
+	var adminList struct {
+		Commands []string `json:"commands"`
+	}
+	if err := json.Unmarshal([]byte(frames[1]), &adminList); err != nil {
+		t.Fatalf("second frame is not JSON: %q (%v)", frames[1], err)
+	}
+	if len(adminList.Commands) <= playerCount {
+		t.Errorf("admin list has %d commands, want more than the player's %d", len(adminList.Commands), playerCount)
+	}
+
+	// Still unchanged: no extra frame.
 	c.SetPerms(math.MaxUint64)
 	if got := conn.snapshot(); len(got) != 2 {
-		t.Fatalf("SetPerms produced %d frames, want a second CML: %v", len(got), got)
+		t.Fatalf("unchanged list was re-sent again: %v", got)
 	}
 
-	// Requests for other unknown JSON headers are ignored, not answered.
+	// Other unknown JSON headers are still ignored.
 	c.handleUnknownHeader("NOPE", []byte(`{"$header":"NOPE"}`))
 	if got := conn.snapshot(); len(got) != 2 {
 		t.Fatalf("unknown JSON header produced extra frames: %v", got)
 	}
 }
 
-// TestCMLOnlyGoesToJSONClients proves a FantaCode client never receives the
-// custom header even when it somehow carries the subscription flag.
-func TestCMLOnlyGoesToJSONClients(t *testing.T) {
+// TestCMLGoesToBothWires proves the packet is read by FantaCode clients (as an
+// AO2 packet) and by JSON-transport clients (as its envelope mapping).
+func TestCMLGoesToBothWires(t *testing.T) {
 	initCommands()
 	cmlAllFeaturesConfig(t)
 
 	fantaConn := &capturingConn{}
 	fanta := cmlAllPermsClient(fantaConn)
-	fanta.wantsCML.Store(true)
-	resendCML(fanta)
-	if out := strings.Join(fantaConn.snapshot(), ""); out != "" {
-		t.Errorf("FantaCode client received %q, want nothing", out)
+	fanta.handleUnknownHeader("CML", []byte("CML#%"))
+	fantaFrames := fantaConn.snapshot()
+	if len(fantaFrames) != 1 || !strings.HasPrefix(fantaFrames[0], "CML#") || !strings.HasSuffix(fantaFrames[0], "#%") {
+		t.Fatalf("FantaCode client got %v, want one CML#...#%% frame", fantaFrames)
 	}
 
 	jsonConn := &capturingConn{}
 	jsonClient := cmlAllPermsClient(jsonConn)
 	jsonClient.jsonMode.Store(true)
-	jsonClient.wantsCML.Store(true)
-	resendCML(jsonClient)
-	frames := jsonConn.snapshot()
-	if len(frames) != 1 {
-		t.Fatalf("JSON client got %d frames, want one CML: %v", len(frames), frames)
-	}
-	if !strings.Contains(frames[0], `"$header":"CML"`) {
-		t.Errorf("JSON client frame = %q, want a CML header", frames[0])
+	jsonClient.handleUnknownHeader("CML", []byte(`{"$header":"CML"}`))
+	jsonFrames := jsonConn.snapshot()
+	if len(jsonFrames) != 1 || !strings.Contains(jsonFrames[0], `"$header":"CML"`) {
+		t.Fatalf("JSON client got %v, want one CML envelope", jsonFrames)
 	}
 
 	// Unsubscribed clients are never re-sent the list.
@@ -345,5 +429,22 @@ func TestCMLOnlyGoesToJSONClients(t *testing.T) {
 	resendCML(quiet)
 	if out := strings.Join(quietConn.snapshot(), ""); out != "" {
 		t.Errorf("unsubscribed client received %q, want nothing", out)
+	}
+}
+
+// TestCMLRequestIgnoredBeforeJoin mirrors Akashi registering the handler with
+// permission::user: a CML request before the handshake finished does nothing.
+func TestCMLRequestIgnoredBeforeJoin(t *testing.T) {
+	initCommands()
+	cmlAllFeaturesConfig(t)
+
+	conn := &capturingConn{}
+	c := &Client{conn: conn, uid: -1, char: -1}
+	c.handleUnknownHeader("CML", []byte("CML#%"))
+	if c.WantsCML() {
+		t.Error("pre-join client subscribed to CML")
+	}
+	if got := conn.snapshot(); len(got) != 0 {
+		t.Errorf("pre-join client received %v, want nothing", got)
 	}
 }
