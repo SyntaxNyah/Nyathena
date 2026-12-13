@@ -414,3 +414,32 @@ func TestShieldGatesForcePair(t *testing.T) {
 		assertShieldContains(t, "bystander", w.otherConn.String(), "force-paired")
 	})
 }
+
+// TestTungAndAreaIniswapApplyToWholeArea pins the unshielded path: both
+// area-wide appearance commands must still reach every joined client and both
+// must clear cleanly with "off".
+func TestTungAndAreaIniswapApplyToWholeArea(t *testing.T) {
+	w := newShieldGatedWorld(t)
+	everyone := []*Client{w.mod, w.target, w.other}
+
+	assertAll := func(want string) {
+		t.Helper()
+		for _, c := range everyone {
+			if name, _ := c.ForcedIniswapInfo(); name != want {
+				t.Errorf("UID %d forced iniswap = %q, want %q", c.Uid(), name, want)
+			}
+		}
+	}
+
+	cmdTung(w.mod, []string{"global"}, "usage")
+	assertAll(tungForcedCharacterName)
+
+	cmdTung(w.mod, []string{"global", "off"}, "usage")
+	assertAll("")
+
+	cmdAreaIniswap(w.mod, []string{"Maya Fey"}, "usage")
+	assertAll("Maya Fey")
+
+	cmdAreaIniswap(w.mod, []string{"off"}, "usage")
+	assertAll("")
+}
