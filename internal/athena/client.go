@@ -602,6 +602,14 @@ type Client struct {
 	// lock-free via atomic.Bool.
 	jsonMode atomic.Bool
 
+	// wantsCML is set when the client asks for the CML command list (an empty
+	// JSON {"$header":"CML"} frame). Subscription, not capability: the FL
+	// feature "command_packets" only announces that the server could answer,
+	// matching Akashi's opt-in model. Lock-free because the resend hooks
+	// (SetPerms, JoinArea, console grants) poll it on paths that must stay
+	// cheap for non-subscribers.
+	wantsCML atomic.Bool
+
 	// sess is the aolib session representing this remote client: it decodes
 	// inbound frames (Fanta/JSON auto-detected) and dispatches them to the
 	// typed On*/OnCustom handlers registered in registerInbound. Receive is
@@ -1704,6 +1712,9 @@ func (client *Client) SetPerms(perms uint64) {
 	// to prove they are not a moderator.
 	client.isModerator.Store(permissions.IsModerator(perms))
 	client.permissionsKnown.Store(true)
+	// A permission change is exactly when a client's usable command set
+	// changes; refresh the CML list for subscribers (no-op otherwise).
+	resendCML(client)
 }
 
 // Authenticated returns whether the client is logged in to any account
@@ -1946,11 +1957,22 @@ func (client *Client) SupportsFeature(name string) bool {
 	return client.features[name]
 }
 
+// WantsCML reports whether the client asked for the CML command list. It is a
+// subscription flag, independent of JSONMode: only subscribed JSON clients are
+// re-sent the list when their usable commands change.
+func (client *Client) WantsCML() bool {
+	return client.wantsCML.Load()
+}
+
 // RemoveAuth logs a client out as moderator.
 func (client *Client) RemoveAuth() {
 	client.mu.Lock()
 	client.authenticated, client.perms, client.mod_name = false, 0, ""
 	client.mu.Unlock()
+	client.isModerator.Store(false)
+	// Logging out drops every moderator command (and any account command
+	// grant); refresh the CML list for subscribers.
+	resendCML(client)
 	client.SendServerMessage("Logged out as moderator.")
 	client.Send(&aolib.AUTH{AuthState: aolib.AuthStateLogout})
 }
@@ -1961,6 +1983,8 @@ func (client *Client) RemoveAccountAuth() {
 	username := client.mod_name
 	client.authenticated, client.perms, client.mod_name = false, 0, ""
 	client.mu.Unlock()
+	// Account logout drops any account command grant; refresh the CML list.
+	resendCML(client)
 	client.SendServerMessage(fmt.Sprintf("Logged out of account '%v'.", username))
 }
 
@@ -2104,6 +2128,11 @@ func (client *Client) JoinArea(area *area.Area) {
 	// burst rather than interleaved with it. JoinArea is the single funnel all
 	// move paths (ChangeArea, forceChangeArea, initial join) pass through.
 	client.onClientAreaChanged(oldArea, area)
+	// An area move changes the client's CM status, and therefore which
+	// commands it may run. Refresh CML for subscribers once the move has
+	// fully settled (no-op for clients that never asked; also covers an early
+	// CML request made before the join completed).
+	resendCML(client)
 }
 
 // ChangeArea changes the client's current area.

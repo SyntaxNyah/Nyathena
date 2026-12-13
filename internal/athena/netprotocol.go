@@ -182,6 +182,9 @@ func serverFeatures(withArup bool) []string {
 		"fastloading", "deskmod", "evidence", "cccc_ic_support", "casing_alerts",
 		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
 		"expanded_desk_mods", "auth_packet", "grouppair", "topology",
+		// Akashi's command-packet extension: the client may ask for the CML
+		// command list (and receives a refreshed copy when it changes).
+		"command_packets",
 	}
 	if withArup {
 		features = append(features, "arup")

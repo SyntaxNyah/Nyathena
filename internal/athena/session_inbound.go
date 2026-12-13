@@ -80,9 +80,25 @@ func (client *Client) registerInbound() {
 
 // handleUnknownHeader frames an unmodeled header positionally from the Fanta
 // wire so its handler still runs. FL (client→server feature advertisement) and
-// PW (password) are the two headers aolib's canonical registry doesn't model in
-// this direction; everything else is dropped.
+// PW (password) are the two FantaCode headers aolib's canonical registry
+// doesn't model in this direction; everything else is dropped.
+//
+// CML is the one inbound extension request: any frame with that header is a
+// client asking for the command list (normally an empty {"$header":"CML"}
+// JSON frame), which also subscribes it to future refreshes. The request is
+// accepted regardless of wire framing; only JSON-mode clients can ever receive
+// the list, so a stray FantaCode request is recorded but harmless.
 func (client *Client) handleUnknownHeader(header string, wire []byte) {
+	if header == "CML" {
+		client.wantsCML.Store(true)
+		sendCMLToClient(client)
+		return
+	}
+	// Other JSON frames never parse as FantaCode; drop them before the
+	// positional parse would choke on the leading '{'.
+	if len(wire) > 0 && wire[0] == '{' {
+		return
+	}
 	pkt, err := aolib.NewPacket(strings.TrimSuffix(string(wire), "%"))
 	if err != nil {
 		return

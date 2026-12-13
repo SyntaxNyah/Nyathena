@@ -515,6 +515,9 @@ func cmdCM(client *Client, args []string, _ string) {
 		addToBuffer(client, "CMD", fmt.Sprintf("CMed %v.", report), false)
 	}
 	sendCMArup()
+	// CM status gates a large share of the registry, so refresh the CML list
+	// for subscribed clients whose availability just changed.
+	resendCMLToAll()
 }
 
 // Handles /doc

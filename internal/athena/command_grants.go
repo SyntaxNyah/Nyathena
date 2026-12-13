@@ -154,6 +154,9 @@ func grantCommand(username, command, grantedBy string) (string, error) {
 		logger.LogErrorf("grantcmd: DB write for %v/%v succeeded but cache reload failed: %v", username, command, err)
 		return "", fmt.Errorf("grant saved but the live cache failed to refresh: %w (it will still apply after a restart)", err)
 	}
+	// The grant may apply to a connected session right now; refresh the CML
+	// command list for any subscribed client.
+	resendCMLToAll()
 	return fmt.Sprintf("Granted %q to account %q.", command, username), nil
 }
 
@@ -163,7 +166,12 @@ func revokeCommand(username, command string) error {
 	if err := db.RemoveCommandGrant(username, command); err != nil {
 		return err
 	}
-	return loadCommandGrants()
+	if err := loadCommandGrants(); err != nil {
+		return err
+	}
+	// The revoked command must disappear from a connected session's CML list.
+	resendCMLToAll()
+	return nil
 }
 
 // revokeAllCommandGrants removes every grant held by username, returning how

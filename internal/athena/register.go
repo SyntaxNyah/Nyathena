@@ -37,6 +37,11 @@ func init() {
 	// snapshot. Outbound-only and outside the canonical spec, like GP/PI.
 	packetutil.RegisterLocal("TP", topologyCodec())
 
+	// CML is the fourth JSON-only extension: the per-client command list
+	// (Akashi's "command packets" schema). Outbound-only; a client asks for it
+	// with an empty JSON frame and receives a refreshed list on change.
+	packetutil.RegisterLocal("CML", cmlCodec())
+
 	// Voice chat (VS_*) — removed from the canonical spec (aa8d0fb); registered
 	// here as Nyathena server extensions, both-wire like TT.
 	packetutil.Register[*VS_CAPS]("VS_CAPS", vsCapsCodec())

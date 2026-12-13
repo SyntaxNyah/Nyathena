@@ -686,7 +686,7 @@ func initCommands() {
 		"move": {
 			handler:  cmdMove,
 			minArgs:  1,
-			usage:    "Usage: /move [-u <uid1,<uid2>...] <area>",
+			usage:    "Usage: /move [-u <uid1>,<uid2>...] <area>",
 			desc:     "Moves to an area.",
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
@@ -3686,6 +3686,10 @@ func initCommands() {
 	}
 	registerPebbleCommands()
 	registerMudaeCommands()
+	// Pre-serialize each command's CML description once. Descriptions depend
+	// only on the registry, so this keeps CML resends (area moves, permission
+	// changes) to a permission filter over an already-encoded list.
+	buildCMLDescriptions()
 }
 
 // helpCategory describes a top-level /help section visible to players.
@@ -3765,16 +3769,24 @@ func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, hu
 	return true
 }
 
+// commandModes reports the server-wide feature gates for the current config.
+// It is the single place that knows how each gate is read, so ParseCommand,
+// /help and the CML command list can never disagree about availability.
+func commandModes() (casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn bool) {
+	casinoOn = config != nil && config.CasinoOn()
+	pebbleOn = config != nil && config.PebbleOn()
+	// Account commands are available when either the casino (which uses
+	// accounts) or the standalone account system is enabled.
+	accountsOn = config != nil && (config.CasinoOn() || config.EnableAccounts)
+	voiceOn = config != nil && config.EnableVoice
+	hubOn = config != nil && config.EnableHub
+	mudaeOn = config != nil && config.MudaeOn()
+	return
+}
+
 // ParseCommand calls the appropriate function for a given command.
 func ParseCommand(client *Client, command string, args []string) {
-	casinoEnabled := config != nil && config.CasinoOn()
-	pebbleEnabledNow := config != nil && config.PebbleOn()
-	// Account commands are available when either the casino (which uses accounts)
-	// or the standalone account system is enabled.
-	accountsEnabled := config != nil && (config.CasinoOn() || config.EnableAccounts)
-	voiceEnabledNow := config != nil && config.EnableVoice
-	mudaeEnabledNow := config != nil && config.MudaeOn()
-	hubEnabledNow := config != nil && config.EnableHub
+	casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow := commandModes()
 
 	if command == "help" {
 		// /help mudae [page] uses a dedicated paginated renderer. Handle it

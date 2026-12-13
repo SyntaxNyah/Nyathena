@@ -310,6 +310,9 @@ func (h *Hub) addGM(ipid string) bool {
 	h.mu.Unlock()
 	cancelHubCollapse(h)
 	cancelHubGMAway(h, ipid)
+	// GM status grants CM-gated commands through clientIsHubGM, so refresh the
+	// CML list for subscribers (no-op for everyone else).
+	resendCMLToAll()
 	return true
 }
 
@@ -349,6 +352,9 @@ func removeHubGM(h *Hub, ipid string) bool {
 			a.RemoveCM(c.Uid())
 		}
 	})
+	// Losing GM status also drops the CM-gated commands it granted; refresh the
+	// CML list for subscribers.
+	resendCMLToAll()
 	return true
 }
 
@@ -1310,6 +1316,7 @@ func broadcastAreaLists() {
 		broadcastToAllOnce(&aolib.FA{Areas: allAreaNames()})
 		broadcastFeatureLists()
 		broadcastTopology()
+		resendCMLToAll()
 		return
 	}
 	hubs := hubListSnapshot()
@@ -1337,6 +1344,9 @@ func broadcastAreaLists() {
 	})
 	broadcastFeatureLists()
 	broadcastTopology()
+	// Hub membership drives GM status, so a topology change can add or remove
+	// hub-gated commands from a client's list.
+	resendCMLToAll()
 }
 
 // broadcastFeatureLists re-sends FL to everyone. With arup disabled whenever a
