@@ -94,8 +94,20 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 		if client.Uid() == -1 {
 			return
 		}
+		client.cmlFanta.Store(len(wire) == 0 || wire[0] != '{')
 		client.wantsCML.Store(true)
 		sendCMLToClient(client)
+		return
+	}
+	// CMD belongs to the same FL feature as CML, so a client that sees
+	// "command_packets" sends its slash commands this way instead of as a CT.
+	if header == "CMD" {
+		if client.Uid() == -1 {
+			return
+		}
+		if ct, ok := commandPacketToCT(wire); ok {
+			client.handle(true, pktOOC, ct)
+		}
 		return
 	}
 	// Other JSON frames never parse as FantaCode; drop them before the

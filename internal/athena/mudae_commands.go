@@ -31,7 +31,7 @@ func registerMudaeCommands() {
 	RegisterCommand("mudae", Command{
 		handler:    cmdMudae,
 		minArgs:    0,
-		usage:      "Usage: /mudae [roll|balance|pool|supply|who|rarest|help|...]",
+		usage:      "Usage: /mudae [roll|pool|balance|richest|collection|rarest|inventory|cashout|count|search|favorites|favorite|unfavorite|wishlist|wish|unwish|lock|unlock|showcase|give|shop|buy|sell|market|listings|unlist|ah|auction|bid|auctions|auctioninfo|cancelauction|sales|purchases|trade|offer|request|accept|decline|cancel|trades|tradehistory|leaderboard|achievements|pity|info|waifu|owner|rarity|history|value|serial|active|archived|franchises|battle|compare|vote|popularity|level|privacy|titles|title|help|admin|sync] [args]",
 		desc:       "MUDAE character collection: roll, collect, showcase, trade, auction and sell characters.",
 		reqPerms:   permissions.PermissionField["NONE"],
 		mudaeCmd:   true,

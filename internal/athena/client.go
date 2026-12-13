@@ -609,6 +609,10 @@ type Client struct {
 	// (SetPerms, JoinArea, ...) poll it on paths that must stay cheap for
 	// non-subscribers.
 	wantsCML atomic.Bool
+	// cmlFanta is set when that request came as FantaCode. AsyncAO uses the JSON
+	// transport but knows CML only as FantaCode, so the answer takes the form of
+	// the request and not of the connection.
+	cmlFanta atomic.Bool
 
 	// cmlMu guards cmlSent, the command list last sent to this client. Akashi's
 	// CommandListSender only re-sends when the list changed; Nyathena does the

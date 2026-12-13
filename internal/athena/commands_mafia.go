@@ -49,7 +49,7 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
 )
 
-const mafiaUsage = `Usage: /mafia <subcommand> [args]
+const mafiaUsage = `Usage: /mafia <create|join|leave|players|status|start|vote|skip|tally|act|shoot|will|whisper|graveyard|dead|day|night|resolve|stop|kick|reveal|timer|roles|help> [args]
 Subcommands:
   create                 — Open a new Mafia lobby in this area.
   join                   — Join the current lobby.

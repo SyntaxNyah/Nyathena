@@ -21,6 +21,7 @@ type cmlArgument struct {
 	Description string   `json:"description"`
 	Optional    bool     `json:"optional,omitempty"`
 	Rest        bool     `json:"rest,omitempty"`
+	Secret      bool     `json:"secret,omitempty"`
 	Choices     []string `json:"choices,omitempty"`
 }
 
@@ -119,6 +120,40 @@ func buildCommandList(c *Client) (*CML, error) {
 		}
 		list.Commands = append(list.Commands, raw)
 	}
+	if customCommandsEnabled() {
+		custom, err := describeCustomCommands(c)
+		if err != nil {
+			return nil, err
+		}
+		list.Commands = append(list.Commands, custom...)
+	}
+	return list, nil
+}
+
+// describeCustomCommands describes the console-authored commands the client may
+// run, by the same checks as dispatchCustomCommand. Their usage is free text, so
+// one that is no synopsis is sent as it is, without arguments.
+func describeCustomCommands(c *Client) ([]string, error) {
+	var list []string
+	for name, custom := range getCustomCommands() {
+		custom = custom.resolved()
+		cmd := Command{usage: custom.Usage, desc: custom.Desc, reqPerms: custom.reqPermBits()}
+		if _, builtIn := Commands[name]; builtIn ||
+			!customAccountAllows(custom, c.Authenticated(), c.ModName()) || !clientCanUseCommand(c, custom.Name, cmd) {
+			continue
+		}
+		desc, err := describeCommand(name, cmd)
+		if err != nil {
+			desc = &cmlCommand{Name: name, Aliases: []string{}, Description: cmd.desc,
+				Forms: []cmlForm{{Usage: cmd.usage, Arguments: []cmlArgument{}}}}
+		}
+		raw, err := json.Marshal(desc)
+		if err != nil {
+			return nil, fmt.Errorf("cml: encode %q: %w", name, err)
+		}
+		list = append(list, string(raw))
+	}
+	sort.Strings(list)
 	return list, nil
 }
 
@@ -190,7 +225,17 @@ func sendCMLToClient(c *Client) {
 	c.cmlMu.Lock()
 	c.cmlSent = list.Commands
 	c.cmlMu.Unlock()
-	c.Send(list)
+	c.sendCommandList(list)
+}
+
+// sendCommandList sends the list in the wire format the client asked in.
+func (client *Client) sendCommandList(list *CML) {
+	if !client.cmlFanta.Load() || !client.JSONMode() {
+		client.Send(list)
+		return
+	}
+	fields := append([]string{list.Header()}, escapeOutgoing(list.Header(), slices.Clone(list.Commands))...)
+	client.sendBytes([]byte(strings.Join(fields, "#") + "#%"))
 }
 
 // resendCML re-sends the command list to one subscriber after a change that can
@@ -212,7 +257,7 @@ func resendCML(c *Client) {
 	}
 	c.cmlMu.Unlock()
 	if changed {
-		c.Send(list)
+		c.sendCommandList(list)
 	}
 }
 
@@ -229,11 +274,11 @@ func resendCMLToAll() {
 // Only the first line is the synopsis; everything after the newline is
 // player-facing help text and stays out of the packet. The synopsis is split
 // on top-level '|' into one form per alternative (a '|' inside '<...>' or
-// '[...]' is a choice separator, not a form separator). Within a form, each
-// '<...>' group is a required argument, each '[...]' group an optional one,
-// a trailing "..." marks the argument as repeatable, and a bare '-flag' word
-// is a required argument. Everything else (area names, literal keywords like
-// "global") is command vocabulary and stays in the usage line only.
+// '[...]' separates choices, not forms). Within a form, each '<...>' group is a
+// required argument, each '[...]' group an optional one, and any other word has
+// to be typed as it is, which makes it a choice with one value. Options like
+// '[-d duration]' stay in the usage line only: the arguments of a CML form go by
+// their position, and options have none.
 //
 // Unbalanced brackets are returned as an error: a malformed synopsis is a
 // registry typo, and the CML coverage test turns that error into a CI failure
@@ -249,6 +294,11 @@ func parseCommandUsage(name, usage string) ([]cmlForm, error) {
 	if len(line) >= 5 && strings.EqualFold(line[:5], "usage") {
 		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line[5:]), ":"))
 	}
+	// A remark behind the synopsis, like "   (alias of /gold)".
+	for _, remark := range []string{"  (", "  —"} {
+		line, _, _ = strings.Cut(line, remark)
+	}
+	line = strings.TrimSpace(line)
 	if line == "" {
 		return nil, fmt.Errorf("usage string %q has no synopsis", usage)
 	}
@@ -257,8 +307,17 @@ func parseCommandUsage(name, usage string) ([]cmlForm, error) {
 		return nil, err
 	}
 	forms := make([]cmlForm, 0, len(alternatives))
-	for _, alt := range alternatives {
-		alt = trimCommandPrefix(strings.TrimSpace(alt))
+	options := ""
+	for i, alt := range alternatives {
+		alt = strings.TrimSpace(alt)
+		ownLine := strings.HasPrefix(alt, "/")
+		alt = trimCommandPrefix(alt)
+		if i == 0 {
+			options = leadingOptions(alt)
+		} else if !ownLine && !strings.HasPrefix(alt, "[-") {
+			// "[-d duration] global | <uid>": the options are for both.
+			alt = options + alt
+		}
 		args, err := scanArguments(alt)
 		if err != nil {
 			return nil, err
@@ -299,46 +358,178 @@ func splitTopLevel(s string, sep byte) ([]string, error) {
 	return parts, nil
 }
 
+// leadingOptions returns the option groups a form starts with, "[-d duration] ".
+func leadingOptions(s string) string {
+	end := 0
+	for strings.HasPrefix(s[end:], "[-") {
+		_, next, _, err := scanGroup(s, end)
+		if err != nil {
+			break
+		}
+		for next < len(s) && s[next] == ' ' {
+			next++
+		}
+		end = next
+	}
+	return s[:end]
+}
+
 // scanArguments extracts the argument slots of one usage form.
 func scanArguments(s string) ([]cmlArgument, error) {
 	args := make([]cmlArgument, 0, 2)
 	for i := 0; i < len(s); {
-		switch {
-		case s[i] == '<' || s[i] == '[':
+		switch s[i] {
+		case ' ', '\t':
+			i++
+		case '<', '[':
 			inner, next, rest, err := scanGroup(s, i)
 			if err != nil {
 				return nil, err
 			}
-			arg := cmlArgument{Optional: s[i] == '['}
-			arg.Name, arg.Choices = argumentName(inner)
-			arg.Rest = rest || strings.Contains(inner, "...")
-			// Akashi's describe(): a choice advertises its values as
-			// "one of these: …", and everything Nyathena derives from a usage
-			// string is otherwise a text argument.
-			if len(arg.Choices) > 0 {
-				arg.Type = "choice"
-				arg.Description = "one of these: " + strings.Join(arg.Choices, ", ")
-			} else {
-				arg.Type = "text"
-				arg.Description = "a text"
+			// "<uid1>,<uid2>..." is one word with commas in it.
+			list := false
+			for next+1 < len(s) && s[next] == ',' {
+				list = true
+				if s[next+1] != '<' && s[next+1] != '[' {
+					next += len(s[next:]) - len(strings.TrimLeft(s[next:], ",."))
+					break
+				}
+				if _, next, _, err = scanGroup(s, next+1); err != nil {
+					return nil, err
+				}
 			}
-			args = append(args, arg)
+			if !strings.HasPrefix(inner, "-") {
+				found, err := groupArguments(inner, s[i] == '[')
+				if err != nil {
+					return nil, err
+				}
+				if last := &found[len(found)-1]; list {
+					last.Name = strings.TrimRight(last.Name, "0123456789") + "s"
+					last.Description += ", or several with commas between them"
+				} else if rest {
+					last.Rest = true
+				}
+				args = append(args, found...)
+			}
 			i = next
-		case s[i] == '-' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t'):
-			// A bare flag word (-u, -i, -g, ...) outside a bracket group.
-			j := i
-			for j < len(s) && s[j] != ' ' && s[j] != '\t' && s[j] != '<' && s[j] != '[' {
-				j++
-			}
-			if j > i+1 { // a lone "-" is punctuation, not a flag
-				args = append(args, cmlArgument{Name: s[i:j], Type: "text", Description: "a text"})
-			}
-			i = j
 		default:
-			i++
+			end := i + strings.IndexAny(s[i:]+" ", " \t<[")
+			args = append(args, fixedWord(s[i:end]))
+			i = end
 		}
 	}
+	// Only the last argument can take the rest of the line.
+	for i := range args[:max(len(args)-1, 0)] {
+		args[i].Rest = false
+	}
 	return args, nil
+}
+
+// fixedWord is a word that is typed as it is, like "buy" in "/shop buy <item>".
+func fixedWord(word string) cmlArgument {
+	return cmlArgument{Name: word, Type: "choice", Description: "the word " + word, Choices: []string{word}}
+}
+
+// optionalWords are the words that stand alone in "[...]" and are typed as they
+// are. Any other word there names a value, like "[reason]".
+var optionalWords = []string{"backfire", "off", "status", "top"}
+
+// groupArguments describes what is inside one "<...>" or "[...]" group.
+func groupArguments(inner string, optional bool) ([]cmlArgument, error) {
+	inner = strings.TrimSpace(inner)
+	alternatives, err := splitTopLevel(inner, '|')
+	if err != nil {
+		return nil, err
+	}
+	var args []cmlArgument
+	switch {
+	case len(alternatives) > 1:
+		args = []cmlArgument{oneOf(alternatives)}
+	case optional && (strings.ContainsAny(inner, "<[") || slices.Contains(optionalWords, inner)):
+		// "[top [n]]" or "[<uid> <front|back>]"
+		if args, err = scanArguments(inner); err != nil {
+			return nil, err
+		}
+	}
+	if len(args) == 0 {
+		args = []cmlArgument{valueArgument(strings.TrimSuffix(inner, "..."))}
+		args[0].Rest = args[0].Rest || strings.HasSuffix(inner, "...")
+	}
+	for i := range args {
+		args[i].Optional = args[i].Optional || optional
+	}
+	return args, nil
+}
+
+// oneOf describes alternatives: a choice when each starts with a fixed word, and
+// otherwise a value, because "<uid|all>" cannot list what may be typed.
+func oneOf(alternatives []string) cmlArgument {
+	var words []string
+	value := cmlArgument{Type: "text"}
+	isValue := false
+	for _, alternative := range alternatives {
+		fields := strings.Fields(alternative)
+		if len(fields) == 0 || fields[0] == "..." {
+			continue
+		}
+		word := strings.Trim(fields[0], "<>[],.")
+		if word == "" {
+			word = fields[0]
+		}
+		kind, known := cmlValueKind(word)
+		if known || strings.HasPrefix(fields[0], "<") {
+			isValue = true
+			if kind.Type == "person" {
+				value.Type = kind.Type
+			}
+		}
+		if !slices.Contains(words, word) {
+			words = append(words, word)
+		}
+	}
+	name := strings.Join(words, "|")
+	if !isValue {
+		return cmlArgument{Name: name, Type: "choice", Description: "one of these: " + strings.Join(words, ", "), Choices: words}
+	}
+	value.Name, value.Description = name, "one of these: "+strings.Join(words, ", ")
+	return value
+}
+
+// valueArgument describes a placeholder by its name.
+func valueArgument(name string) cmlArgument {
+	if name = strings.TrimSpace(name); name == "" {
+		name = "value"
+	}
+	arg, _ := cmlValueKind(name)
+	arg.Name = name
+	return arg
+}
+
+// cmlValueKind tells from a placeholder's name what is typed there. known is
+// false for a name it has no entry for, which is then a text.
+func cmlValueKind(name string) (kind cmlArgument, known bool) {
+	name = strings.ToLower(strings.TrimRight(name, "0123456789"))
+	switch name {
+	case "uid", "master uid", "dog uid", "target uid":
+		return cmlArgument{Type: "person", Description: "the UID of a player"}, true
+	case "ipid":
+		return cmlArgument{Type: "text", Description: "the IPID of a player"}, true
+	case "duration":
+		return cmlArgument{Type: "duration", Description: "a time span like 1h30m"}, true
+	case "amount", "bet", "n", "page", "limit", "seconds", "minutes", "mines", "offset", "lines", "number",
+		"area_id", "option_number", "ticket_cost", "secs":
+		return cmlArgument{Type: "number", Description: "a whole number"}, true
+	case "message", "reason", "description", "name", "question", "display name", "char name", "character name",
+		"charname", "song", "doc", "note", "item", "answer", "character", "track", "char name or number",
+		"question and options", "new name", "args":
+		return cmlArgument{Type: "text", Description: "a text", Rest: true}, true
+	case "type", "word", "letter", "passkey", "room", "target", "sfx-url":
+		return cmlArgument{Type: "text", Description: "a text"}, true
+	}
+	if strings.Contains(name, "password") {
+		return cmlArgument{Type: "text", Description: "a password", Secret: true}, true
+	}
+	return cmlArgument{Type: "text", Description: "a text"}, false
 }
 
 // scanGroup reads the bracket group opening at s[start] and returns its inner
@@ -363,32 +554,6 @@ func scanGroup(s string, start int) (inner string, next int, rest bool, err erro
 		}
 	}
 	return "", 0, false, fmt.Errorf("unclosed %q in usage %q", s[start], s)
-}
-
-// argumentName derives a placeholder name and, for pure choice lists like
-// <true|false>, the advertised choices from one group's inner text.
-func argumentName(inner string) (string, []string) {
-	inner = strings.ReplaceAll(inner, "...", " ")
-	inner = strings.TrimSpace(inner)
-	if inner == "" {
-		return "value", nil
-	}
-	// A pure choice list advertises its values instead of a placeholder.
-	if !strings.ContainsAny(inner, " \t<>[]") && strings.Contains(inner, "|") {
-		choices := strings.Split(inner, "|")
-		for i := range choices {
-			choices[i] = strings.TrimSpace(choices[i])
-		}
-		return strings.Join(choices, "|"), choices
-	}
-	// Otherwise the leading word is the placeholder; nested brackets and
-	// alternations stay in the usage line.
-	if words := strings.Fields(inner); len(words) > 0 {
-		if name := strings.Trim(words[0], "<>[](),"); name != "" {
-			return name, nil
-		}
-	}
-	return "value", nil
 }
 
 // trimCommandPrefix strips a leading "/name" from one usage alternative, so

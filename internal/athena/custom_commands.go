@@ -416,6 +416,7 @@ func loadCustomCommands() error {
 		m[key] = cmd
 	}
 	setCustomCommands(m)
+	resendCMLToAll()
 	logger.LogInfof("Loaded %d custom command(s).", len(m))
 	return nil
 }

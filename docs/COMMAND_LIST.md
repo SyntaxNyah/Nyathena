@@ -55,6 +55,9 @@ receive the same fields as an array:
 {"$header": "CML", "commands": ["{\"name\":\"about\",…}", "…"]}
 ```
 
+The answer takes the form of the request: a client on the JSON transport that asks
+with `CML#%`, like AsyncAO, gets the FantaCode packet.
+
 ## Delivery
 
 - One list immediately when the client asks.
@@ -77,12 +80,12 @@ receive the same fields as an array:
   "description": "Bans a player.",
   "forms": [
     {
-      "usage": "/ban -u <uid1>,<uid2>...",
+      "usage": "/ban -u <uid1>,<uid2>... [-d duration] <reason>",
       "description": "…",
       "arguments": [
-        {"name": "-u", "type": "text", "description": "a text"},
-        {"name": "uid1", "type": "text", "description": "a text"},
-        {"name": "uid2", "type": "text", "description": "a text", "rest": true}
+        {"name": "-u", "type": "choice", "description": "the word -u", "choices": ["-u"]},
+        {"name": "uids", "type": "person", "description": "the UID of a player, or several with commas between them"},
+        {"name": "reason", "type": "text", "description": "a text", "rest": true}
       ]
     }
   ]
@@ -105,11 +108,11 @@ receive the same fields as an array:
 | Key (argument) | Type      | Notes                                                            |
 | -------------- | --------- | ---------------------------------------------------------------- |
 | `name`         | string    | Placeholder (`uid`, `area`, …) or flag (`-d`).                    |
-| `type`         | string    | Akashi types: `text`, `number`, `yes_no`, `choice`, `duration`. Nyathena derives `text` and `choice` only. |
+| `type`         | string    | `text`, `number`, `choice`, `duration` or `person` (a UID). |
 | `description`  | string    | Always present ("a text", or "one of these: …" for choices).      |
 | `optional`     | bool?     | Omitted when required; `true` for `[...]` groups.                 |
 | `rest`         | bool?     | Omitted unless the synopsis ends the argument with `...`.         |
-| `secret`       | bool?     | Never emitted (Nyathena's usage strings carry no secret marker).  |
+| `secret`       | bool?     | `true` for passwords.                                             |
 | `default`      | string?   | Never emitted.                                                    |
 | `choices`      | string[]? | Present for pure choice lists like `<true\|false>`.               |
 | `min` / `max`  | int?      | Never emitted.                                                    |
@@ -124,15 +127,16 @@ the existing `Commands` map:
 
 - `name`/`description` come from the registry key and `desc`.
 - The synopsis is the **first line** of the `usage` string ("Usage: " prefix
-  stripped), split on top-level `|` into one form per alternative. Inside a
-  form: `<...>` → required argument, `[...]` → optional argument, a trailing
-  `...` → `rest`, a bare `-flag` outside brackets → required flag argument.
-  Any other text (`global`, `off`, area names) is command vocabulary and stays
-  in the usage line only.
-- `<true|false>` → `type: "choice"` with `choices` and the Akashi default
-  description "one of these: true, false"; everything else → `type: "text"`,
-  description "a text" (Akashi's default `describe()` text for a text
-  argument).
+  stripped), split on top-level `|` into one form per alternative. Options at
+  the start, as in `[-d duration] global | <uid>`, count for every alternative.
+- `<...>` is a required argument, `[...]` an optional one, and any other word is
+  a `choice` with that one value, so `/shop buy <item_id>` has two arguments.
+- `<uid1>,<uid2>...` is one argument, because it is typed as one word.
+- Options (`[-d duration]`) are only in the usage line. CML arguments go by
+  their position, and options have none.
+- The type comes from the placeholder's name (`cmlValueKind` in `cml.go`): `uid`
+  is a `person`, `amount` a `number`, a password is `secret`. A name without an
+  entry is a `text`.
 - Unbalanced brackets are an error. A malformed synopsis is a registry typo,
   and the CML coverage test fails CI on it.
 
@@ -162,12 +166,23 @@ command somehow filtered out entirely) fails the test, and therefore
 - `aliases` is always empty because Nyathena registers each alias as its own
   command entry (e.g. `/pebbles` and `/daily` are normal entries). Clients may
   group entries by description.
-- Argument metadata is best-effort: Nyathena's usage strings do not declare
-  types, bounds or defaults, so `type` is `text`/`choice` and `min`/`max`/
-  `default`/`secret` are never emitted. Clients must render `usage` as the
-  source of truth.
-- Console-authored custom commands (`enable_custom_commands`) are not part of
-  the `Commands` registry and therefore not included.
+- Bounds and defaults are not declared in usage strings, so `min`, `max` and
+  `default` are never emitted.
+- The usage of a console-authored command is free text. If it is no synopsis, it
+  is sent as it is, without arguments.
+
+## Running commands (`CMD`)
+
+The same FL feature promises that commands may come as packets:
+
+```
+CMD#<ooc name>#<command>#<argument>...#%
+{"$header": "CMD", "name": "...", "command": "...", "arguments": ["..."]}
+```
+
+The command has no slash, and the line is split at every single space.
+`command_packet.go` puts it together again and hands it to the code for OOC
+lines, so a command passes the same checks either way.
 
 ## Registration
 

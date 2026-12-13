@@ -1578,6 +1578,8 @@ func cmdUnCM(client *Client, args []string, _ string) {
 		addToBuffer(client, "CMD", fmt.Sprintf("Un-CMed %v.", report), false)
 	}
 	sendCMArup()
+	// Who is no longer CM lost the CM commands.
+	resendCMLToAll()
 }
 
 // Handles /uninvite

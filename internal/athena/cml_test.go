@@ -147,9 +147,9 @@ func TestCMLParseCommandUsage(t *testing.T) {
 		},
 		{
 			name:     "required and optional",
-			usage:    "Usage: /jail <uid> [area_id] [-d duration] [-r reason]",
+			usage:    "Usage: /jail [-d duration] [-r reason] <uid> [area_id]",
 			forms:    1,
-			firstArg: cmlArgument{Name: "uid", Type: "text", Description: "a text"},
+			firstArg: cmlArgument{Name: "uid", Type: "person", Description: "the UID of a player"},
 		},
 		{
 			name:  "choices",
@@ -165,7 +165,7 @@ func TestCMLParseCommandUsage(t *testing.T) {
 			name:     "top-level alternatives",
 			usage:    "Usage: /bar menu | /bar buy <drink>",
 			forms:    2,
-			firstArg: cmlArgument{},
+			firstArg: cmlArgument{Name: "menu", Type: "choice", Description: "the word menu", Choices: []string{"menu"}},
 		},
 	}
 	for _, tc := range cases {
@@ -212,41 +212,88 @@ func TestCMLParseCommandUsageRejectsUnbalanced(t *testing.T) {
 	}
 }
 
-func TestCMLRestAndFlags(t *testing.T) {
-	// The real /ban synopsis: two forms, each with flags and a repeatable uid
-	// list. This is the shape most punishment commands share.
-	forms, err := parseCommandUsage("ban", "Usage: /ban -u <uid1>,<uid2>... | -i <ipid1>,<ipid2>... [-d duration] <reason>")
-	if err != nil {
-		t.Fatalf("parseCommandUsage(ban): %v", err)
-	}
-	if len(forms) != 2 {
-		t.Fatalf("forms = %d, want 2: %+v", len(forms), forms)
-	}
-	if forms[0].Usage != "/ban -u <uid1>,<uid2>..." {
-		t.Errorf("form 0 usage = %q", forms[0].Usage)
-	}
-	args := forms[0].Arguments
-	if len(args) != 3 || args[0].Name != "-u" || args[1].Name != "uid1" || args[2].Name != "uid2" {
-		t.Fatalf("form 0 arguments = %+v, want -u, uid1, uid2", args)
-	}
-	if !args[2].Rest {
-		t.Errorf("last uid argument should be repeatable: %+v", args[2])
-	}
-	if args[0].Optional {
-		t.Errorf("a top-level flag is required in its own form: %+v", args[0])
-	}
-	args = forms[1].Arguments
-	if len(args) == 0 || args[len(args)-1].Name != "reason" || args[len(args)-1].Optional {
-		t.Errorf("form 1 arguments = %+v, want a required reason last", args)
-	}
-	foundOptionalDuration := false
-	for _, arg := range args {
-		if arg.Name == "-d" && arg.Optional {
-			foundOptionalDuration = true
+// TestCMLSyntax pins what a client is told about the arguments: each as
+// name:type, "?" when it can be left out, "..." when it takes the rest.
+func TestCMLSyntax(t *testing.T) {
+	initCommands()
+	for name, want := range map[string][]string{
+		"ban": {
+			"/ban -u <uid1>,<uid2>... [-d duration] <reason> => -u:choice uids:person reason:text...",
+			"/ban -i <ipid1>,<ipid2>... [-d duration] <reason> => -i:choice ipids:text reason:text...",
+		},
+		"uwu": {
+			"/uwu [-d duration] [-r reason] [-h] global => global:choice",
+			"/uwu [-d duration] [-r reason] [-h] <uid1>,<uid2>... => uids:person",
+		},
+		"pm":       {"/pm <uid1>,<uid2>... <message> => uids:person message:text..."},
+		"login":    {"/login <username> <password> => username:text password:text"},
+		"chips":    {"/chips [top [n]] => top:choice? n:number?", "/chips [area [n]] => area:choice? n:number?", "/chips [give <uid> <amount>] => give:choice? uid:person? amount:number?"},
+		"crash":    {"/crash bet <amount> => bet:choice amount:number", "/crash cashout => cashout:choice"},
+		"kickarea": {"/kickarea <uid1>,<uid2>... [reason] => uids:person reason:text...?"},
+		"areakick": {"/areakick <uid1>,<uid2>... [reason] => uids:person reason:text...?"},
+		"dc":       {"/dc [<minutes> | off | status] => minutes|off|status:text?"},
+	} {
+		forms, err := parseCommandUsage(name, Commands[name].usage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, form := range forms {
+			line := form.Usage + " =>"
+			for _, arg := range form.Arguments {
+				line += " " + arg.Name + ":" + arg.Type
+				if arg.Rest {
+					line += "..."
+				}
+				if arg.Optional {
+					line += "?"
+				}
+			}
+			got = append(got, line)
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("/%s:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
-	if !foundOptionalDuration {
-		t.Errorf("form 1 arguments = %+v, want optional -d", args)
+	forms, _ := parseCommandUsage("login", Commands["login"].usage)
+	if !forms[0].Arguments[1].Secret {
+		t.Error("the password of /login is not marked as secret")
+	}
+}
+
+// TestCMLFormsHaveEnoughArguments: a form that shows fewer words than the
+// command needs would lead players into "Not enough arguments".
+func TestCMLFormsHaveEnoughArguments(t *testing.T) {
+	initCommands()
+	for name, cmd := range Commands {
+		forms, err := parseCommandUsage(name, cmd.usage)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		for _, form := range forms {
+			// One argument that takes the rest of the line can be several words.
+			n := len(form.Arguments)
+			if n < cmd.minArgs && (n == 0 || !form.Arguments[n-1].Rest) {
+				t.Errorf("%q has %d arguments, but /%s needs %d", form.Usage, n, name, cmd.minArgs)
+			}
+		}
+	}
+}
+
+// TestCMLHasCustomCommands: commands made in the console are on the list too.
+func TestCMLHasCustomCommands(t *testing.T) {
+	initCommands()
+	cmlAllFeaturesConfig(t)
+	config.EnableCustomCommands = true
+	setCustomCommands(map[string]CustomCommand{"shoe": {Name: "shoe", Desc: "Throws a shoe.", Usage: "/shoe <uid>"}})
+	t.Cleanup(func() { setCustomCommands(nil) })
+	list, err := buildCommandList(cmlAllPermsClient(&capturingConn{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := list.Commands[len(list.Commands)-1]; !strings.Contains(last, `"name":"shoe"`) || !strings.Contains(last, `"type":"person"`) {
+		t.Errorf("the custom command is missing, the last one is %s", last)
 	}
 }
 
@@ -446,5 +493,29 @@ func TestCMLRequestIgnoredBeforeJoin(t *testing.T) {
 	}
 	if got := conn.snapshot(); len(got) != 0 {
 		t.Errorf("pre-join client received %v, want nothing", got)
+	}
+}
+
+// TestCMLAnswersInTheFormOfTheRequest: AsyncAO talks JSON to this server, but
+// asks for the list with "CML#%" and reads only that form.
+func TestCMLAnswersInTheFormOfTheRequest(t *testing.T) {
+	initCommands()
+	cmlAllFeaturesConfig(t)
+	for request, start := range map[string]string{"CML#%": "CML#{", `{"$header":"CML"}`: "{"} {
+		conn := &capturingConn{}
+		c := cmlAllPermsClient(conn)
+		c.area = makeTestArea("CML Form")
+		c.jsonMode.Store(true)
+		c.handleUnknownHeader("CML", []byte(request))
+		c.SetPerms(0)
+		frames := conn.snapshot()
+		if len(frames) != 2 {
+			t.Fatalf("%s: %d frames, want the list and its change", request, len(frames))
+		}
+		for _, frame := range frames {
+			if !strings.HasPrefix(frame, start) {
+				t.Errorf("%s was answered with %.40s", request, frame)
+			}
+		}
 	}
 }

@@ -179,7 +179,7 @@ func initCommands() {
 		"ban": {
 			handler:  cmdBan,
 			minArgs:  3,
-			usage:    "Usage: /ban -u <uid1>,<uid2>... | -i <ipid1>,<ipid2>... [-d duration] <reason>\n-i supports offline IPIDs.",
+			usage:    "Usage: /ban -u <uid1>,<uid2>... [-d duration] <reason> | /ban -i <ipid1>,<ipid2>... [-d duration] <reason>\n-i supports offline IPIDs.",
 			desc:     "Bans user(s) from the server. Use -i to ban by IPID (supports offline users).",
 			reqPerms: permissions.PermissionField["BAN"],
 			category: "moderation",
@@ -292,7 +292,7 @@ func initCommands() {
 		"editban": {
 			handler:  cmdEditBan,
 			minArgs:  2,
-			usage:    "Usage: /editban [-d duration] [-r reason] <id1>,<id2>...",
+			usage:    "Usage: /editban -d <duration> [-r reason] <id1>,<id2>... | /editban -r <reason> <id1>,<id2>...",
 			desc:     "Changes the reason of ban(s).",
 			reqPerms: permissions.PermissionField["BAN"],
 			category: "moderation",
@@ -412,7 +412,7 @@ func initCommands() {
 		"jail": {
 			handler:  cmdJail,
 			minArgs:  1,
-			usage:    "Usage: /jail <uid> [area_id] [-d duration] [-r reason]",
+			usage:    "Usage: /jail [-d duration] [-r reason] <uid> [area_id]",
 			desc:     "Jails a player in the given area (or their current area). They cannot leave and are returned there on reconnect.",
 			reqPerms: permissions.PermissionField["BAN"],
 			category: "moderation",
@@ -420,7 +420,7 @@ func initCommands() {
 		"kick": {
 			handler:  cmdKick,
 			minArgs:  3,
-			usage:    "Usage: /kick -u <uid1>,<uid2>... | -i <ipid1>,<ipid2>... <reason>",
+			usage:    "Usage: /kick -u <uid1>,<uid2>... <reason> | /kick -i <ipid1>,<ipid2>... <reason>",
 			desc:     "Kicks user(s) from the server.",
 			reqPerms: permissions.PermissionField["KICK"],
 			category: "moderation",
@@ -510,7 +510,7 @@ func initCommands() {
 		"lockdown": {
 			handler:  cmdLockdown,
 			minArgs:  0,
-			usage:    "Usage: /lockdown | /lockdown add <uid> | /lockdown whitelist all|<passkey> | /lockdown unwhitelist <uid|ipid> | /lockdown exemptlist",
+			usage:    "Usage: /lockdown | /lockdown add <uid> | /lockdown whitelist <all|passkey> | /lockdown unwhitelist <uid|ipid> | /lockdown exemptlist",
 			desc:     "Toggles server lockdown, or whitelists IPIDs. While active, only previously-known IPIDs can connect. Turning lockdown ON also instantly kicks every connected non-moderator whose total playtime is under the /setlockdownplaytime threshold (0 = that part is off). 'whitelist all' covers every area on the server; 'whitelist <passkey>' verifies a lockdown passkey (see secretseed in config.toml), letting that IPID in and permanently exempting it from the playtime purge -- 'unwhitelist'/'exemptlist' manage those exemptions. Lockdown status is broadcast to mods only.",
 			reqPerms: permissions.PermissionField["BAN"],
 			category: "moderation",
@@ -678,7 +678,7 @@ func initCommands() {
 		"motd": {
 			handler:  cmdMotd,
 			minArgs:  0,
-			usage:    "Usage /motd",
+			usage:    "Usage: /motd",
 			desc:     "Sends the server's message of the day.",
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
@@ -686,7 +686,7 @@ func initCommands() {
 		"move": {
 			handler:  cmdMove,
 			minArgs:  1,
-			usage:    "Usage: /move [-u <uid1>,<uid2>...] <area>",
+			usage:    "Usage: /move <area_id> | -u <uid1>,<uid2>... <area_id>",
 			desc:     "Moves to an area.",
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
@@ -710,7 +710,7 @@ func initCommands() {
 		"mute": {
 			handler:  cmdMute,
 			minArgs:  1,
-			usage:    "Usage: /mute [-ic][-ooc][-m][-j][-d duration][-r reason] <uid1>,<uid2>...\n-ic: Mute IC.\n-ooc: Mute OOC.\n-m: Mute music.\n-j: Mute judge.",
+			usage:    "Usage: /mute [-ic] [-ooc] [-m] [-j] [-d seconds] [-r reason] <uid1>,<uid2>...\n-ic: Mute IC.\n-ooc: Mute OOC.\n-m: Mute music.\n-j: Mute judge.",
 			desc:     "Mutes users(s) from IC, OOC, changing music, and/or judge controls.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "moderation",
@@ -851,7 +851,7 @@ func initCommands() {
 		"parrot": {
 			handler:  cmdParrot,
 			minArgs:  1,
-			usage:    "Usage: /parrot [-d duration][-r reason] <uid1>,<uid2>...",
+			usage:    "Usage: /parrot [-d seconds] [-r reason] <uid1>,<uid2>...",
 			desc:     "Parrots user(s).",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "moderation",
@@ -1019,7 +1019,7 @@ func initCommands() {
 		"reversename": {
 			handler:  cmdReverseName,
 			minArgs:  1,
-			usage:    "Usage: /reversename <uid[,uid...]> | global",
+			usage:    "Usage: /reversename <uid1>,<uid2>... | global",
 			desc:     "Reverses a player's showname (Phoenix -> xineohP). Use \"global\" for the whole area; undo with /unreversename.",
 			reqPerms: permissions.PermissionField["KICK"],
 			category: "moderation",
@@ -1027,7 +1027,7 @@ func initCommands() {
 		"unreversename": {
 			handler:  cmdUnreverseName,
 			minArgs:  1,
-			usage:    "Usage: /unreversename <uid[,uid...]> | global",
+			usage:    "Usage: /unreversename <uid1>,<uid2>... | global",
 			desc:     "Restores a showname reversed by /reversename. Use \"global\" for the whole area.",
 			reqPerms: permissions.PermissionField["KICK"],
 			category: "moderation",
@@ -1104,7 +1104,7 @@ func initCommands() {
 		"forcepos": {
 			handler:  cmdForcePos,
 			minArgs:  2,
-			usage:    "Usage: /forcepos <uid1>,<uid2>,...|all <position>\nAvailable positions: def, pro, wit, jud, hld, hlp, jur, sea",
+			usage:    "Usage: /forcepos <uid1>,<uid2>... <position> | all <position>\nAvailable positions: def, pro, wit, jud, hld, hlp, jur, sea",
 			desc:     "CM tool: forces one or more players in your area (or everyone with \"all\") into a specific courtroom position, same as /pos but for another player. Not persistent — they can /pos themself elsewhere afterward.",
 			reqPerms: permissions.PermissionField["CM"],
 			category: "area",
@@ -1152,7 +1152,7 @@ func initCommands() {
 		"poll": {
 			handler:  cmdPoll,
 			minArgs:  1,
-			usage:    "Usage: /poll [question]|[option1]|[option2]|[option3...]",
+			usage:    "Usage: /poll <question and options>\nSeparate them with |, like: /poll Lunch?|Pizza|Soup",
 			desc:     "Creates a poll in the current area.",
 			reqPerms: permissions.PermissionField["CM"],
 			category: "area",
@@ -1256,7 +1256,7 @@ func initCommands() {
 		"cvote": {
 			handler: cmdCvote,
 			minArgs: 0,
-			usage: "Usage: /cvote <action> <uid> [reason]   — start or add your vote\n" +
+			usage: "Usage: /cvote <kick|mute|ban|warn|areakick> <uid> [reason] | list | <accept|reject|cancel> <uid>\n" +
 				"       /cvote list                       — show all active votes\n" +
 				"\n" +
 				"Actions players can vote on (server-configurable):\n" +
@@ -1565,7 +1565,7 @@ func initCommands() {
 		"musicban": {
 			handler:  cmdMusicBan,
 			minArgs:  1,
-			usage:    "Usage: /musicban <uid> [-r reason]",
+			usage:    "Usage: /musicban <uid> | <uid> -r <reason>",
 			desc:     "Persistently bans the target's IPID from playing music across sessions (bypassed when their area has <3 people).",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "moderation",
@@ -2012,7 +2012,7 @@ func initCommands() {
 		"lovebomb": {
 			handler:  cmdLovebomb,
 			minArgs:  0,
-			usage:    "Usage: /lovebomb [global [off]] | /lovebomb [-d duration] [-r reason] [-h] [uid1 [uid2]]\n  global           – love-bomb all non-moderators in the area.\n  global off       – remove lovebomb from everyone in the area.\n  -d <duration>    – duration (e.g. 10m, 1h). Default: 10m. Max: 24h.\n  -r <reason>      – optional reason for the log.\n  1 uid            – apply to that uid (random area target per message).\n  2 uids           – uid1 will love-bomb uid2 specifically.",
+			usage:    "Usage: /lovebomb [-d duration] [-r reason] [-h] global [off] | <uid1>,<uid2>... [target uid]\n  global           – love-bomb all non-moderators in the area.\n  global off       – remove lovebomb from everyone in the area.\n  -d <duration>    – duration (e.g. 10m, 1h). Default: 10m. Max: 24h.\n  -r <reason>      – optional reason for the log.\n  1 uid            – apply to that uid (random area target per message).\n  2 uids           – uid1 will love-bomb uid2 specifically.",
 			desc:     "Forces IC messages to be replaced with silly love declarations. Moderator only.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -2292,7 +2292,7 @@ func initCommands() {
 		"translator": {
 			handler: cmdTranslator,
 			minArgs: 3,
-			usage: "Usage: /translator curse [-d duration] [-r reason] [-h] <uid1>,<uid2>...|global <language>\n" +
+			usage: "Usage: /translator curse [-d duration] [-r reason] [-h] <uid1>,<uid2>... <language> | /translator curse [-d duration] [-r reason] [-h] global <language>\n" +
 				"  <target>   may be a comma-separated UID list, OR the keyword:\n" +
 				"    • global        — every other player in YOUR current area (you are exempt).\n" +
 				"  <language> may be:\n" +
@@ -2320,7 +2320,7 @@ func initCommands() {
 		"untranslator": {
 			handler: cmdUntranslator,
 			minArgs: 2,
-			usage: "Usage: /untranslator curse <uid1>,<uid2>...|global\n" +
+			usage: "Usage: /untranslator curse <uid1>,<uid2>... | curse global\n" +
 				"Removes the translator punishment applied via /translator curse.\n" +
 				"  <target>  may be a comma-separated UID list, OR the keyword:\n" +
 				"    • global      — every client on the server currently affected.\n" +
@@ -2336,7 +2336,7 @@ func initCommands() {
 		"unpunish": {
 			handler:  cmdUnpunish,
 			minArgs:  1,
-			usage:    "Usage: /unpunish all\n       /unpunish [-t punishment_type] <uid1>,<uid2>...\n       /unpunish [-t punishment_type] <ipid>\nall: Remove all punishments from every client in your current area.\n-t: Specific punishment type to remove (omit to remove all).\nA non-numeric target is treated as a raw IPID, so offline players can be unpunished too.\nThe full-removal forms also clear the punishment_names.txt showname stain, stopping its per-minute random punishment drip.\nFull removal also breaks any /leash claim; -t dog removes only the dog effect.",
+			usage:    "Usage: /unpunish all | [-t punishment_type] <uid1>,<uid2>... | [-t punishment_type] <ipid>\n       /unpunish [-t punishment_type] <uid1>,<uid2>...\n       /unpunish [-t punishment_type] <ipid>\nall: Remove all punishments from every client in your current area.\n-t: Specific punishment type to remove (omit to remove all).\nA non-numeric target is treated as a raw IPID, so offline players can be unpunished too.\nThe full-removal forms also clear the punishment_names.txt showname stain, stopping its per-minute random punishment drip.\nFull removal also breaks any /leash claim; -t dog removes only the dog effect.",
 			desc:     "Removes punishment(s) from user(s) by UID or IPID, or all punishments from the entire area with 'all'. Full removal also breaks leashes.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -2344,7 +2344,7 @@ func initCommands() {
 		"blockpunishment": {
 			handler: cmdBlockPunishment,
 			minArgs: 1,
-			usage: "Usage: /blockpunishment <uid1>,<uid2>,...\n" +
+			usage: "Usage: /blockpunishment <uid1>,<uid2>...\n" +
 				"Prevents the specified player(s) from using self-applied chaos commands:\n" +
 				"  /maso, /megamaso, /potion, /coinflip\n" +
 				"Moderator-issued punishments are unaffected — mods can still punish them normally.\n" +
@@ -2357,7 +2357,7 @@ func initCommands() {
 		"unblockpunishment": {
 			handler: cmdUnblockPunishment,
 			minArgs: 1,
-			usage: "Usage: /unblockpunishment <uid1>,<uid2>,...\n" +
+			usage: "Usage: /unblockpunishment <uid1>,<uid2>...\n" +
 				"Restores access to self-applied chaos commands for the specified player(s).\n" +
 				"They will be able to use /maso, /megamaso, /potion, and /coinflip again.",
 			desc:     "Restores a player's ability to use self-applied chaos commands. Mod only.",
@@ -2390,7 +2390,7 @@ func initCommands() {
 		"stack": {
 			handler:  cmdStack,
 			minArgs:  2,
-			usage:    "Usage: /stack <punishment1> <punishment2> [<punishment3>...] [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
+			usage:    "Usage: /stack [-d duration] [-r reason] [-h] <punishment1> <punishment2>... <global|uid1,uid2...>",
 			desc:     "Applies multiple punishment effects to user(s) simultaneously.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -2470,7 +2470,7 @@ func initCommands() {
 		"hangman": {
 			handler: cmdHangman,
 			minArgs: 1,
-			usage: "Usage: /hangman start [animals|courtroom|nature|food|random|custom <word>]\n" +
+			usage: "Usage: /hangman start [animals|courtroom|nature|food|random|custom <word>] | join | guess <letter|word> | status | stop\n" +
 				"       /hangman join\n" +
 				"       /hangman guess <letter|word>\n" +
 				"       /hangman status\n" +
@@ -2814,7 +2814,7 @@ func initCommands() {
 		"playtime": {
 			handler:  cmdPlaytimeTop,
 			minArgs:  0,
-			usage:    "Usage: /playtime [top] [page]\n       /playtime add <username> <duration>  (admin)\n       /playtime remove <username> <duration>  (admin)\n       /playtime set <username> <duration>  (admin — e.g. 1000h, 3d12h30m, 90m)",
+			usage:    "Usage: /playtime [top] [page] | add <username> <duration> | remove <username> <duration> | set <username> <duration>\n       /playtime add <username> <duration>  (admin)\n       /playtime remove <username> <duration>  (admin)\n       /playtime set <username> <duration>  (admin — e.g. 1000h, 3d12h30m, 90m)",
 			desc:     "Show the playtime leaderboard with the server-wide total and your own position. 25 entries per page; pass a page number to scroll. Includes player and moderator accounts. Admins can also use /playtime add|remove|set <username> <duration> to grant, deduct, or overwrite playtime.",
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
@@ -3274,7 +3274,7 @@ func initCommands() {
 		"sfxcurse": {
 			handler:  cmdSfxCurse,
 			minArgs:  2,
-			usage:    "Usage: /sfxcurse [-d duration] [-r reason] [-h] global | <uid1>,<uid2>... <sfx-url>",
+			usage:    "Usage: /sfxcurse [-d duration] [-r reason] [-h] global <sfx-url> | <uid1>,<uid2>... <sfx-url>",
 			desc:     "Forces the target to emit the specified SFX on every IC message. Accepts any streamable http(s) URL (Discord CDN, custom hosting, etc.) or a /base/sounds/ path.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -3290,7 +3290,7 @@ func initCommands() {
 		"shrink": {
 			handler:  cmdShrink,
 			minArgs:  1,
-			usage:    "Usage: /shrink [-d duration] [-r reason] [-h] global | <uid1>,<uid2>... [offset]",
+			usage:    "Usage: /shrink [-d duration] [-r reason] [-h] global [offset] | <uid1>,<uid2>... [offset]",
 			desc:     "Locks the target's vertical sprite offset into a negative value (default -25). Persists per IC message until /unshrink.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -3298,7 +3298,7 @@ func initCommands() {
 		"grow": {
 			handler:  cmdGrow,
 			minArgs:  1,
-			usage:    "Usage: /grow [-d duration] [-r reason] [-h] global | <uid1>,<uid2>... [offset]",
+			usage:    "Usage: /grow [-d duration] [-r reason] [-h] global [offset] | <uid1>,<uid2>... [offset]",
 			desc:     "Locks the target's vertical sprite offset into a positive value (default +25). Persists per IC message until /ungrow.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -3306,7 +3306,7 @@ func initCommands() {
 		"wide": {
 			handler:  cmdWide,
 			minArgs:  1,
-			usage:    "Usage: /wide [-d duration] [-r reason] [-h] global | <uid1>,<uid2>... [offset]",
+			usage:    "Usage: /wide [-d duration] [-r reason] [-h] global [offset] | <uid1>,<uid2>... [offset]",
 			desc:     "Locks the target's horizontal sprite offset (default +50). Persists per IC message until /unwide.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -3557,7 +3557,7 @@ func initCommands() {
 		"contagious": {
 			handler:  cmdContagious,
 			minArgs:  2,
-			usage:    "Usage: /contagious <type> [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
+			usage:    "Usage: /contagious [-d duration] [-r reason] [-h] <type> global | <type> <uid1>,<uid2>...",
 			desc:     "Plague mode: the punishment spreads to anyone who speaks within 5s of an infected player's message. Mods are immune.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
@@ -3573,7 +3573,7 @@ func initCommands() {
 		"silencebell": {
 			handler:  cmdSilencebell,
 			minArgs:  0,
-			usage:    "Usage: /silencebell [type] [-d duration]\n       /silencebell off | status\nArms a one-shot trap on your area: the next non-moderator to speak gets cursed (random effect unless a type is given).",
+			usage:    "Usage: /silencebell [-d duration] [type|off|status]\n       /silencebell off | status\nArms a one-shot trap on your area: the next non-moderator to speak gets cursed (random effect unless a type is given).",
 			desc:     "Arms a trap on your area — the next person to speak gets auto-punished, with a dramatic announcement.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "punishment",
