@@ -3,6 +3,7 @@ package athena
 import (
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/MangosArentLiterature/Athena/internal/area"
@@ -98,6 +99,47 @@ func TestExtrasGoWithTheNextMessage(t *testing.T) {
 	anna.receive("MEX#glow##")
 	anna.receive(chat("seven", name, "0", "-1"))
 	wantExtras(t, bobConn, "MEX#glow###%")
+
+	// AsyncAO speaks in JSON, with its MEX in FantaCode.
+	anna.receive("MEX#x=5<num><percent>#0.3.shake#")
+	anna.receive(`{"$header":"MS","desk_modifier":"shown","preanim":"","character":"Phoenix","emote":"normal","message":"100% #1 & <3","side":"def","sfx_name":"1","emote_modifier":"no_preanim","char_id":0,"sfx_delay":0,"shout_modifier":"none","evidence_id":0,"flip":"none","realization":false,"text_color":"white"}`)
+	wantExtras(t, bobConn, "MEX#x=5<num><percent>#0.3.shake##%")
+}
+
+// Other packets to the same player may not come between a MEX and its MS.
+func TestNothingComesBetweenExtrasAndMessage(t *testing.T) {
+	c := NewClient(&capturingConn{}, "ip-extras")
+	c.wantsExtras.Store(true)
+	ms := &MSToClient{Message: "hi", Character: "Phoenix"}
+	ms.extras = messageExtras{look: "glow", message: "hi", character: "Phoenix"}
+	const rounds = 500
+	var others sync.WaitGroup
+	for range 4 {
+		others.Go(func() {
+			for range rounds {
+				c.SendPacket("PR", "1", "0")
+				c.sendPrebuilt([]byte("ARUP#0#1#%"))
+			}
+		})
+	}
+	for range rounds {
+		c.sendMessage(ms, []byte("MS#"))
+	}
+	others.Wait()
+	close(c.sendCh)
+	last, messages := "", 0
+	for packet := range c.sendCh {
+		if string(packet) == "MS#" {
+			messages++
+			if last != "MEX#glow###%" {
+				t.Fatalf("%q came between", last)
+			}
+		}
+		last = string(packet)
+	}
+	if messages == 0 {
+		t.Error("no message arrived")
+	}
 }
 
 func TestAChangedMessageLosesItsExtras(t *testing.T) {

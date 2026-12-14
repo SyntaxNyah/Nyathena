@@ -616,9 +616,9 @@ type Client struct {
 	cmlFanta atomic.Bool
 
 	// wantsExtras is set when the client asks for the extras of IC messages (an
-	// empty MEX). messageMu keeps a MEX and its MS together in the queue.
+	// empty MEX). queueMu keeps a MEX and its MS together in sendCh.
 	wantsExtras atomic.Bool
-	messageMu   sync.Mutex
+	queueMu     sync.Mutex
 	// nextExtras came with a MEX for the next packet. Read loop only.
 	nextExtras messageExtras
 
@@ -1169,14 +1169,23 @@ func (client *Client) SendPacket(header string, contents ...string) {
 		buf = append(buf, '#', '%')
 	}
 
-	select {
-	case client.sendCh <- buf:
-	default:
-		// Queue full — drop the aolib. Most AO2 packets are non-critical;
-		// losing one is far better than disconnecting the player. A truly
-		// stuck consumer's writer will eventually be torn down via the
-		// existing ping timeout / rate limiter paths, surfacing here as
-		// net.ErrClosed.
+	client.enqueue(buf)
+}
+
+// enqueue puts packets into sendCh, with nothing of another goroutine between them.
+func (client *Client) enqueue(packets ...[]byte) {
+	client.queueMu.Lock()
+	defer client.queueMu.Unlock()
+	for _, packet := range packets {
+		select {
+		case client.sendCh <- packet:
+		default:
+			// Queue full — drop the aolib. Most AO2 packets are non-critical;
+			// losing one is far better than disconnecting the player. A truly
+			// stuck consumer's writer will eventually be torn down via the
+			// existing ping timeout / rate limiter paths, surfacing here as
+			// net.ErrClosed.
+		}
 	}
 }
 
@@ -1284,10 +1293,7 @@ func (client *Client) sendBytes(buf []byte) {
 	if client.closed.Load() {
 		return
 	}
-	select {
-	case client.sendCh <- buf:
-	default:
-	}
+	client.enqueue(buf)
 }
 
 // SendSync writes a typed Outgoing packet directly to the socket,

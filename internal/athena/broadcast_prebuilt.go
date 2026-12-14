@@ -67,10 +67,7 @@ func (client *Client) sendPrebuilt(buf []byte) {
 		client.write(string(buf))
 		return
 	}
-	select {
-	case client.sendCh <- buf:
-	default:
-	}
+	client.enqueue(buf)
 }
 
 // prebuiltPacket lazily serializes one outgoing packet into each wire format,

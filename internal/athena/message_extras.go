@@ -73,16 +73,20 @@ func pktMEX(client *Client, p *aolib.Packet) {
 }
 
 // sendMessage sends an IC message with its extras in front. wire is the message
-// as this client gets it. Both are queued under one lock, and so are messages
-// without extras: otherwise another speaker's message could come in between and
-// take the look.
+// as this client gets it. Nothing may come between the two: the extras would be
+// dropped, or go with another speaker's message.
 func (client *Client) sendMessage(ms *MSToClient, wire []byte) {
-	client.messageMu.Lock()
-	defer client.messageMu.Unlock()
+	var extras []byte
 	if client.wantsExtras.Load() {
-		if extras := ms.extrasWire(); extras != nil {
-			client.sendBytes(extras)
-		}
+		extras = ms.extrasWire()
 	}
-	client.sendBytes(wire)
+	switch {
+	case extras == nil:
+		client.sendBytes(wire)
+	case client.sendCh == nil:
+		client.write(string(extras))
+		client.write(string(wire))
+	case !client.closed.Load():
+		client.enqueue(extras, wire)
+	}
 }
