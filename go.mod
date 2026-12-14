@@ -3,7 +3,7 @@ module github.com/MangosArentLiterature/Athena
 go 1.25.0
 
 require (
-	github.com/AO-Underground/aolib/go/v2 v2.6.1
+	github.com/AO-Underground/aolib/go/v2 v2.6.5
 	github.com/BurntSushi/toml v1.2.0
 	github.com/bwmarrin/discordgo v0.28.1
 	github.com/ecnepsnai/discord v1.2.1
