@@ -84,7 +84,7 @@ with `CML#%`, like AsyncAO, gets the FantaCode packet.
       "description": "…",
       "arguments": [
         {"name": "-u", "type": "choice", "description": "the word -u", "choices": ["-u"]},
-        {"name": "uids", "type": "person", "description": "the UID of a player, or several with commas between them"},
+        {"name": "uids", "type": "person", "description": "the UID of a player, or several with commas between them", "separator": ","},
         {"name": "reason", "type": "text", "description": "a text", "rest": true}
       ]
     }
@@ -112,6 +112,7 @@ with `CML#%`, like AsyncAO, gets the FantaCode packet.
 | `description`  | string    | Always present ("a text", or "one of these: …" for choices).      |
 | `optional`     | bool?     | Omitted when required; `true` for `[...]` groups.                 |
 | `rest`         | bool?     | Omitted unless the synopsis ends the argument with `...`.         |
+| `separator`    | string?   | What stands between several values: `,` for `<uid1>,<uid2>...` and a space for a last `[uid ...]`. Omitted for a single value. |
 | `secret`       | bool?     | `true` for passwords.                                             |
 | `default`      | string?   | Never emitted.                                                    |
 | `choices`      | string[]? | Present for pure choice lists like `<true\|false>`.               |

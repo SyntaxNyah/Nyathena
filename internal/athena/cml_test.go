@@ -213,24 +213,29 @@ func TestCMLParseCommandUsageRejectsUnbalanced(t *testing.T) {
 }
 
 // TestCMLSyntax pins what a client is told about the arguments: each as
-// name:type, "?" when it can be left out, "..." when it takes the rest.
+// name:type, then what separates several values, "..." when it takes the rest
+// and "?" when it can be left out.
 func TestCMLSyntax(t *testing.T) {
 	initCommands()
 	for name, want := range map[string][]string{
 		"ban": {
-			"/ban -u <uid1>,<uid2>... [-d duration] <reason> => -u:choice uids:person reason:text...",
-			"/ban -i <ipid1>,<ipid2>... [-d duration] <reason> => -i:choice ipids:text reason:text...",
+			"/ban -u <uid1>,<uid2>... [-d duration] <reason> => -u:choice uids:person, reason:text...",
+			"/ban -i <ipid1>,<ipid2>... [-d duration] <reason> => -i:choice ipids:text, reason:text...",
 		},
 		"uwu": {
 			"/uwu [-d duration] [-r reason] [-h] global => global:choice",
-			"/uwu [-d duration] [-r reason] [-h] <uid1>,<uid2>... => uids:person",
+			"/uwu [-d duration] [-r reason] [-h] <uid1>,<uid2>... => uids:person,",
 		},
-		"pm":       {"/pm <uid1>,<uid2>... <message> => uids:person message:text..."},
+		"pm":       {"/pm <uid1>,<uid2>... <message> => uids:person, message:text..."},
 		"login":    {"/login <username> <password> => username:text password:text"},
 		"chips":    {"/chips [top [n]] => top:choice? n:number?", "/chips [area [n]] => area:choice? n:number?", "/chips [give <uid> <amount>] => give:choice? uid:person? amount:number?"},
 		"crash":    {"/crash bet <amount> => bet:choice amount:number", "/crash cashout => cashout:choice"},
-		"kickarea": {"/kickarea <uid1>,<uid2>... [reason] => uids:person reason:text...?"},
-		"areakick": {"/areakick <uid1>,<uid2>... [reason] => uids:person reason:text...?"},
+		"kickarea": {"/kickarea <uid1>,<uid2>... [reason] => uids:person, reason:text...?"},
+		"cm":       {"/cm [uid1],[uid2]... => uids:person,?"},
+		"leash":    {"/leash [-d duration] [-r reason] [-h] <master uid> <dog uid> [dog uid ...] => master uid:person dog uid:person dog uid:person ...?"},
+		"spectate": {"/spectate =>", "/spectate <invite|uninvite> <uid1>,<uid2>... => invite|uninvite:choice uids:person,"},
+		"stack":    {"/stack [-d duration] [-r reason] [-h] <punishment1> <punishment2>... <global|uid1,uid2...> => punishment1:text punishment2:text global|uids:person,"},
+		"areakick": {"/areakick <uid1>,<uid2>... [reason] => uids:person, reason:text...?"},
 		"dc":       {"/dc [<minutes> | off | status] => minutes|off|status:text?"},
 	} {
 		forms, err := parseCommandUsage(name, Commands[name].usage)
@@ -241,7 +246,7 @@ func TestCMLSyntax(t *testing.T) {
 		for _, form := range forms {
 			line := form.Usage + " =>"
 			for _, arg := range form.Arguments {
-				line += " " + arg.Name + ":" + arg.Type
+				line += " " + arg.Name + ":" + arg.Type + arg.Separator
 				if arg.Rest {
 					line += "..."
 				}

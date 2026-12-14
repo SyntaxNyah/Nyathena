@@ -1298,7 +1298,7 @@ func initCommands() {
 		"spectate": {
 			handler:    cmdSpectate,
 			minArgs:    0,
-			usage:      "Usage: /spectate [invite|uninvite <uid1>,<uid2>...]\nToggles spectate mode (CM only). While spectate mode is on, only CMs and invited players may speak in IC — a CM grants speaking with /spectate invite <uid> (or /invite <uid>).",
+			usage:      "Usage: /spectate | <invite|uninvite> <uid1>,<uid2>...\nToggles spectate mode (CM only). While spectate mode is on, only CMs and invited players may speak in IC — a CM grants speaking with /spectate invite <uid> (or /invite <uid>).",
 			desc:       "Toggles spectate mode, or invites/uninvites users to speak in IC during spectate mode.",
 			reqPerms:   permissions.PermissionField["CM"],
 			category:   "area",

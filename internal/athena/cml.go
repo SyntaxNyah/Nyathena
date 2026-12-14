@@ -16,13 +16,15 @@ import (
 // Argument fields it inserts). Nyathena derives every argument from the registry
 // usage string, so optional keys are omitted whenever they would be defaults.
 type cmlArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Description string   `json:"description"`
-	Optional    bool     `json:"optional,omitempty"`
-	Rest        bool     `json:"rest,omitempty"`
-	Secret      bool     `json:"secret,omitempty"`
-	Choices     []string `json:"choices,omitempty"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+	Optional    bool   `json:"optional,omitempty"`
+	Rest        bool   `json:"rest,omitempty"`
+	Secret      bool   `json:"secret,omitempty"`
+	// Separator stands between the values of an argument that takes several.
+	Separator string   `json:"separator,omitempty"`
+	Choices   []string `json:"choices,omitempty"`
 }
 
 // cmlForm is one usage variant of a command ("description" is only emitted
@@ -406,6 +408,7 @@ func scanArguments(s string) ([]cmlArgument, error) {
 				if last := &found[len(found)-1]; list {
 					last.Name = strings.TrimRight(last.Name, "0123456789") + "s"
 					last.Description += ", or several with commas between them"
+					last.Separator = ","
 				} else if rest {
 					last.Rest = true
 				}
@@ -421,6 +424,9 @@ func scanArguments(s string) ([]cmlArgument, error) {
 	// Only the last argument can take the rest of the line.
 	for i := range args[:max(len(args)-1, 0)] {
 		args[i].Rest = false
+		if args[i].Separator == " " {
+			args[i].Separator = ""
+		}
 	}
 	return args, nil
 }
@@ -454,6 +460,10 @@ func groupArguments(inner string, optional bool) ([]cmlArgument, error) {
 	if len(args) == 0 {
 		args = []cmlArgument{valueArgument(strings.TrimSuffix(inner, "..."))}
 		args[0].Rest = args[0].Rest || strings.HasSuffix(inner, "...")
+		if strings.HasSuffix(inner, " ...") { // "[uid ...]", but not "<text...>"
+			args[0].Separator = " "
+			args[0].Description += ", or several with spaces between them"
+		}
 	}
 	for i := range args {
 		args[i].Optional = args[i].Optional || optional
@@ -472,11 +482,16 @@ func oneOf(alternatives []string) cmlArgument {
 		if len(fields) == 0 || fields[0] == "..." {
 			continue
 		}
-		word := strings.Trim(fields[0], "<>[],.")
+		first, _, isList := strings.Cut(fields[0], ",") // "uid1,uid2..."
+		word := strings.Trim(first, "<>[].")
+		if isList {
+			value.Separator = ","
+			word = strings.TrimRight(word, "0123456789") + "s"
+		}
 		if word == "" {
 			word = fields[0]
 		}
-		kind, known := cmlValueKind(word)
+		kind, known := cmlValueKind(strings.Trim(first, "<>[]."))
 		if known || strings.HasPrefix(fields[0], "<") {
 			isValue = true
 			if kind.Type == "person" {

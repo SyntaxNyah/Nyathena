@@ -15,8 +15,8 @@ import (
 //	MEX#<look>#<text effects>#%                 right before its MS
 //	MEX#<look>#<text effects>#<partner's look>#% to clients, right before that MS
 //
-// It is always FantaCode, also on a connection that uses JSON, like CML. The
-// server passes the values on without reading them.
+// It is always FantaCode, also on a connection that uses JSON. The server passes
+// the values on without reading them.
 
 // longestExtra is how many characters a value may have. A longer one is left out.
 const longestExtra = 500
