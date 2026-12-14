@@ -71,7 +71,7 @@ Here is the complete top-level shape, every field annotated:
 |-------|----------|---------|
 | `name` | ✅ | The command word, no slash, lowercase `a-z0-9_-`. Cannot shadow a built-in (`/ban`, `/help`, …). |
 | `desc` | ✅ | One-line description (shown in `/help` and `customcmd list`). |
-| `category` | — | Grouping label for `customcmd list`; defaults to `custom`. |
+| `category` | — | Grouping label for `customcmd list` and for the command window of AsyncAO; defaults to `custom`. A category of `/help`, such as `area`, puts the command there. |
 | `reqPerms` | — | Minimum permission role; defaults to `NONE` (everyone). |
 | `usage` | — | Usage string; defaults to `/<name>`. |
 | `minArgs` | — | Minimum args after the command before it runs; defaults to `0`. |

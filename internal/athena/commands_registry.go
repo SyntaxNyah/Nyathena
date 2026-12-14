@@ -3698,26 +3698,30 @@ type helpCategory struct {
 	emoji string
 	title string
 	desc  string
+	// icon and section are for the command list of a client (CML).
+	icon    string
+	section string
 }
 
 // helpCategoryList defines display order and descriptions for /help categories.
+// Those of one section stand together.
 var helpCategoryList = []helpCategory{
-	{"general", "🎮", "General", "Movement, chat, dice, info commands."},
-	{"area", "🏛️", "Area", "Area management — backgrounds, music, locks, polls."},
-	{"hubs", "🏨", "Hubs & GM", "Claim a room as a hub with /gm, expand it into RP rooms, and control its music, rooms and GMs."},
-	{"testimony", "📝", "Testimony", "Testimony recorder — record and replay witness statements."},
-	{"minigames", "🎲", "Mini-games", "Deathroll, Hangman, Hot Potato, Quick Draw, Russian Roulette, Typing Race, giveaways."},
-	{"mafia", "🕵️", "Mafia / Werewolf", "Social-deduction minigame with roles, votes and night actions."},
-	{"pebble", "🪨", "Pebble Mode", "Casual mini-games, daily activities, the duck pond, and world events."},
-	{"mudae", "🎴", "MUDAE", "Character rolling, collections, showcases, trading and auctions."},
-	{"casino", "🎰", "Casino", "Legacy casino — Blackjack, Poker, Slots, Roulette, Chips and stakes."},
-	{"chips", "💰", "Economy", "Pebble shop / legacy chip shop, tags, and balance commands."},
-	{"jobs", "💼", "Jobs", "Earn Pebbles (Pebble Mode) or chips (Casino) — cooldown-based jobs."},
-	{"account", "👤", "Account", "Register, login, wardrobe, and profile."},
-	{"moderation", "🔨", "Moderation", "Mute, kick, ban, jail, and other staff tools."},
-	{"voice", "🎙️", "Voice Chat", "Voice-chat moderation and per-area controls.  Requires a WebAO client with WebRTC support."},
-	{"punishment", "🎭", "Punishments", "Text-effect and behaviour punishments for players."},
-	{"admin", "⚙️", "Admin", "Server configuration, user management, runtime tweaks."},
+	{"general", "🎮", "General", "Movement, chat, dice, info commands.", "chat", "Courtroom"},
+	{"area", "🏛️", "Area", "Area management — backgrounds, music, locks, polls.", "home", "Courtroom"},
+	{"hubs", "🏨", "Hubs & GM", "Claim a room as a hub with /gm, expand it into RP rooms, and control its music, rooms and GMs.", "grid", "Courtroom"},
+	{"testimony", "📝", "Testimony", "Testimony recorder — record and replay witness statements.", "scales", "Courtroom"},
+	{"account", "👤", "Account", "Register, login, wardrobe, and profile.", "person", "Courtroom"},
+	{"minigames", "🎲", "Mini-games", "Deathroll, Hangman, Hot Potato, Quick Draw, Russian Roulette, Typing Race, giveaways.", "star", "Games"},
+	{"mafia", "🕵️", "Mafia / Werewolf", "Social-deduction minigame with roles, votes and night actions.", "lock", "Games"},
+	{"pebble", "🪨", "Pebble Mode", "Casual mini-games, daily activities, the duck pond, and world events.", "globe", "Games"},
+	{"mudae", "🎴", "MUDAE", "Character rolling, collections, showcases, trading and auctions.", "heart", "Games"},
+	{"casino", "🎰", "Casino", "Legacy casino — Blackjack, Poker, Slots, Roulette, Chips and stakes.", "dice", "Games"},
+	{"chips", "💰", "Economy", "Pebble shop / legacy chip shop, tags, and balance commands.", "list", "Games"},
+	{"jobs", "💼", "Jobs", "Earn Pebbles (Pebble Mode) or chips (Casino) — cooldown-based jobs.", "page", "Games"},
+	{"moderation", "🔨", "Moderation", "Mute, kick, ban, jail, and other staff tools.", "hammer", "Moderation"},
+	{"voice", "🎙️", "Voice Chat", "Voice-chat moderation and per-area controls.  Requires a WebAO client with WebRTC support.", "gag", "Moderation"},
+	{"punishment", "🎭", "Punishments", "Text-effect and behaviour punishments for players.", "star", "Punishments"},
+	{"admin", "⚙️", "Admin", "Server configuration, user management, runtime tweaks.", "gear", "Server"},
 }
 
 // clientCanUseCommand reports whether the client has permission to use the

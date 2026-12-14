@@ -3,12 +3,14 @@ package athena
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	aolib "github.com/AO-Underground/aolib/go/v2"
 
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
+	"github.com/MangosArentLiterature/Athena/internal/permissions"
 	"github.com/MangosArentLiterature/Athena/internal/settings"
 )
 
@@ -522,5 +524,57 @@ func TestCMLAnswersInTheFormOfTheRequest(t *testing.T) {
 				t.Errorf("%s was answered with %.40s", request, frame)
 			}
 		}
+	}
+}
+
+// TestCMLGroups: the groups come in the order of /help, each section in one
+// piece, and a custom command with a category of its own comes last.
+func TestCMLGroups(t *testing.T) {
+	cmlAllFeaturesConfig(t)
+	config.EnableCustomCommands = true
+	initCommands()
+	setCustomCommands(map[string]CustomCommand{
+		"boop": {Name: "boop", Desc: "Boops.", Usage: "/boop", Category: "fun"},
+		"cosy": {Name: "cosy", Desc: "Makes the area cosy.", Usage: "/cosy", Category: "area"},
+	})
+	t.Cleanup(func() { setCustomCommands(nil) })
+	c := &Client{conn: &capturingConn{}, uid: 1}
+	c.SetPerms(permissions.PermissionField["ADMIN"])
+	list, err := buildCommandList(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	icons := strings.Fields("gear person chat dice page lock shield list disk globe picture scales note grid star heart folder home hammer gag")
+	groupOf := map[string]string{}
+	var groups, sections []string
+	for _, raw := range list.Commands {
+		var got cmlCommand
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatal(err)
+		}
+		groupOf[got.Name] = got.Title
+		if !slices.Contains(icons, got.Icon) {
+			t.Errorf("/%s has the unknown icon %q", got.Name, got.Icon)
+		}
+		if len(groups) == 0 || groups[len(groups)-1] != got.Title {
+			if slices.Contains(groups, got.Title) {
+				t.Errorf("group %q comes twice", got.Title)
+			}
+			groups = append(groups, got.Title)
+		}
+		if len(sections) == 0 || sections[len(sections)-1] != got.Section {
+			sections = append(sections, got.Section)
+		}
+	}
+	if got := strings.Join(sections, ", "); got != "Courtroom, Games, Moderation, Punishments, Server, Custom commands" {
+		t.Errorf("sections: %s", got)
+	}
+	for name, want := range map[string]string{"pm": "General", "bg": "Area", "cosy": "Area", "kick": "Moderation", "tsundere": "Dere archetypes", "boop": "Fun"} {
+		if groupOf[name] != want {
+			t.Errorf("/%s is in %q, want %q", name, groupOf[name], want)
+		}
+	}
+	if slices.Contains(groups, "Other punishments") {
+		t.Error("a punishment is missing in punishmentHelpGroups")
 	}
 }

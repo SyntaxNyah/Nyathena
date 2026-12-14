@@ -1,11 +1,13 @@
 package athena
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
@@ -44,6 +46,59 @@ type cmlCommand struct {
 	Aliases     []string  `json:"aliases"`
 	Description string    `json:"description"`
 	Forms       []cmlForm `json:"forms"`
+	cmlGroup
+}
+
+// cmlGroup is where a client shows a command. Icon is one of the pictures named
+// in AsyncAO's docs/PROTOCOL.md, and Section is the heading above some groups.
+type cmlGroup struct {
+	Title   string `json:"group"`
+	Icon    string `json:"icon"`
+	Section string `json:"section"`
+}
+
+// cmlGroups are the categories of /help in their order, with the kinds of
+// punishments in place of the one category. The maps lead to a place in it.
+var cmlGroups, cmlCategoryPlaces, cmlPunishmentPlaces = listCMLGroups()
+
+func listCMLGroups() (groups []cmlGroup, categories, punishments map[string]int) {
+	categories, punishments = map[string]int{}, map[string]int{}
+	for _, category := range helpCategoryList {
+		group := cmlGroup{Title: category.title, Icon: category.icon, Section: category.section}
+		if category.name == "punishment" {
+			for _, kind := range punishmentHelpGroups {
+				for _, name := range kind.cmds {
+					punishments[name] = len(groups)
+				}
+				groups = append(groups, cmlGroup{Title: kind.title, Icon: kind.icon, Section: category.section})
+			}
+			group.Title = "Other punishments"
+		}
+		categories[category.name] = len(groups)
+		groups = append(groups, group)
+	}
+	return groups, categories, punishments
+}
+
+// cmlGroupOf returns the group of a command and its place among the groups. A
+// category that /help doesn't have comes from a custom command and goes last.
+func cmlGroupOf(name string, cmd Command) (cmlGroup, int) {
+	place, ok := cmlPunishmentPlaces[name]
+	if !ok || cmd.category != "punishment" {
+		place, ok = cmlCategoryPlaces[cmd.category]
+	}
+	if ok {
+		return cmlGroups[place], place
+	}
+	first, size := utf8.DecodeRuneInString(cmd.category)
+	title := string(unicode.ToUpper(first)) + cmd.category[size:]
+	return cmlGroup{Title: title, Icon: "star", Section: "Custom commands"}, len(cmlGroups)
+}
+
+// cmlEntry is an encoded command, to be put in order.
+type cmlEntry struct {
+	place     int
+	name, raw string
 }
 
 // CML is Akashi's command-list protocol packet (HEADER_CML, FL feature
@@ -96,14 +151,8 @@ func cmlCodec() packetutil.Codec {
 // would refuse, or hide one it would accept.
 func buildCommandList(c *Client) (*CML, error) {
 	casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn := commandModes()
-	names := make([]string, 0, len(Commands))
-	for name := range Commands {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	list := &CML{Commands: make([]string, 0, len(names))}
-	for _, name := range names {
-		cmd := Commands[name]
+	entries := make([]cmlEntry, 0, len(Commands))
+	for name, cmd := range Commands {
 		if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn) {
 			continue
 		}
@@ -120,14 +169,23 @@ func buildCommandList(c *Client) (*CML, error) {
 				return nil, err
 			}
 		}
-		list.Commands = append(list.Commands, raw)
+		_, place := cmlGroupOf(name, cmd)
+		entries = append(entries, cmlEntry{place, name, raw})
 	}
 	if customCommandsEnabled() {
 		custom, err := describeCustomCommands(c)
 		if err != nil {
 			return nil, err
 		}
-		list.Commands = append(list.Commands, custom...)
+		entries = append(entries, custom...)
+	}
+	// Clients show the groups in the order in which they first come.
+	slices.SortFunc(entries, func(a, b cmlEntry) int {
+		return cmp.Or(cmp.Compare(a.place, b.place), strings.Compare(a.name, b.name))
+	})
+	list := &CML{Commands: make([]string, len(entries))}
+	for i, entry := range entries {
+		list.Commands[i] = entry.raw
 	}
 	return list, nil
 }
@@ -135,27 +193,27 @@ func buildCommandList(c *Client) (*CML, error) {
 // describeCustomCommands describes the console-authored commands the client may
 // run, by the same checks as dispatchCustomCommand. Their usage is free text, so
 // one that is no synopsis is sent as it is, without arguments.
-func describeCustomCommands(c *Client) ([]string, error) {
-	var list []string
+func describeCustomCommands(c *Client) ([]cmlEntry, error) {
+	var list []cmlEntry
 	for name, custom := range getCustomCommands() {
 		custom = custom.resolved()
-		cmd := Command{usage: custom.Usage, desc: custom.Desc, reqPerms: custom.reqPermBits()}
+		cmd := Command{usage: custom.Usage, desc: custom.Desc, reqPerms: custom.reqPermBits(), category: custom.Category}
 		if _, builtIn := Commands[name]; builtIn ||
 			!customAccountAllows(custom, c.Authenticated(), c.ModName()) || !clientCanUseCommand(c, custom.Name, cmd) {
 			continue
 		}
+		group, place := cmlGroupOf(name, cmd)
 		desc, err := describeCommand(name, cmd)
 		if err != nil {
-			desc = &cmlCommand{Name: name, Aliases: []string{}, Description: cmd.desc,
+			desc = &cmlCommand{cmlGroup: group, Name: name, Aliases: []string{}, Description: cmd.desc,
 				Forms: []cmlForm{{Usage: cmd.usage, Arguments: []cmlArgument{}}}}
 		}
 		raw, err := json.Marshal(desc)
 		if err != nil {
 			return nil, fmt.Errorf("cml: encode %q: %w", name, err)
 		}
-		list = append(list, string(raw))
+		list = append(list, cmlEntry{place, name, string(raw)})
 	}
-	sort.Strings(list)
 	return list, nil
 }
 
@@ -190,7 +248,9 @@ func describeCommand(name string, cmd Command) (*cmlCommand, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cml: command %q: %w", name, err)
 	}
+	group, _ := cmlGroupOf(name, cmd)
 	return &cmlCommand{
+		cmlGroup:    group,
 		Name:        name,
 		Aliases:     []string{},
 		Description: cmd.desc,

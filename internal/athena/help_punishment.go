@@ -22,6 +22,7 @@ type punishmentSubcategory struct {
 	title string
 	desc  string
 	cmds  []string // command names matching keys in Commands
+	icon  string   // for the command list of a client (CML)
 }
 
 // punishmentHelpGroups is the canonical sub-grouping for /help punishment.
@@ -33,7 +34,7 @@ type punishmentSubcategory struct {
 // non-moderator currently in the issuer's area.
 var punishmentHelpGroups = []punishmentSubcategory{
 	{
-		emoji: "💬", title: "Text effects",
+		emoji: "💬", title: "Text effects", icon: "chat",
 		desc: "Rewrite the target's IC text — light, mostly cosmetic. Supports 'global' in place of UIDs.",
 		cmds: []string{"whisper", "backward", "stutterstep", "elongate", "uppercase", "lowercase",
 			"robotic", "alternating", "fancy", "uwu", "pirate", "shakespearean", "caveman",
@@ -48,18 +49,18 @@ var punishmentHelpGroups = []punishmentSubcategory{
 			"alliteration", "cipher", "medieval"},
 	},
 	{
-		emoji: "🎭", title: "Themed quote replacers",
+		emoji: "🎭", title: "Themed quote replacers", icon: "page",
 		desc: "Discard the player's text and substitute a themed line per message. Supports 'global'.",
 		cmds: []string{"recipe", "rickroll", "pickup", "brainrot", "gordonramsay", "biblebot",
 			"grounded", "mime", "subtitles", "spotlight", "cheese"},
 	},
 	{
-		emoji: "🃏", title: "Persona / personality",
+		emoji: "🃏", title: "Persona / personality", icon: "person",
 		desc: "Wraps every line in a persona's prefix/suffix flavour. Supports 'global'.",
 		cmds: []string{"clown", "jester", "joker", "tourettes", "translator"},
 	},
 	{
-		emoji: "💖", title: "Dere archetypes",
+		emoji: "💖", title: "Dere archetypes", icon: "heart",
 		desc: "Anime-style relationship-trope flavour. /omnidere mixes them all. Supports 'global'.",
 		cmds: []string{"omnidere", "tsundere", "yandere", "kuudere", "dandere", "deredere",
 			"himedere", "kamidere", "undere", "bakadere", "mayadere",
@@ -68,35 +69,35 @@ var punishmentHelpGroups = []punishmentSubcategory{
 			"sdere", "mdere", "tsuyodere"},
 	},
 	{
-		emoji: "🐾", title: "Animal filters",
+		emoji: "🐾", title: "Animal filters", icon: "star",
 		desc: "Replace text with animal sounds. Supports 'global'.",
 		cmds: []string{"monkey", "snake", "dog", "cat", "bird", "cow", "frog", "duck",
 			"horse", "lion", "trex", "fish", "zoo", "bunny"},
 	},
 	{
-		emoji: "👽", title: "Alien filter",
+		emoji: "👽", title: "Alien filter", icon: "globe",
 		desc: "Replaces every word with alien noises. Supports 'global'.",
 		cmds: []string{"alien"},
 	},
 	{
-		emoji: "🔗", title: "Pairing / claims",
+		emoji: "🔗", title: "Pairing / claims", icon: "lock",
 		desc: "Force a pair with a one-way claim. The dog follows its master between areas, through punishment-safe rooms too, and cannot /unpair itself.",
 		cmds: []string{"leash"},
 	},
 	{
-		emoji: "👁", title: "Visibility / cosmetic",
+		emoji: "👁", title: "Visibility / cosmetic", icon: "picture",
 		desc: "Hides the player or alters their visual presentation.",
 		cmds: []string{"emoji", "invisible", "shrink", "grow", "wide", "areainiswap",
 			"hidedisplay", "forcedisplay", "unshrink", "ungrow", "unwide"},
 	},
 	{
-		emoji: "📡", title: "Protocol / viewport effects",
+		emoji: "📡", title: "Viewport effects", icon: "grid",
 		desc: "Weaponize the IC packet's non-text fields — offsets, screenshake, flip, colour, preanims. Supports 'global'.",
 		cmds: []string{"teleport", "shakecurse", "randomflip", "forcecolor",
 			"nopreanim", "forcepreanim"},
 	},
 	{
-		emoji: "⏱", title: "Timing & throughput",
+		emoji: "⏱", title: "Timing & throughput", icon: "list",
 		desc: "Slow, speed up, pace — or reverse — the target's IC chat.",
 		// "lag" is deliberately absent: the in-game command was removed, and the
 		// torment list can now only be applied from the server console. /unlag
@@ -104,39 +105,39 @@ var punishmentHelpGroups = []punishmentSubcategory{
 		cmds: []string{"slowpoke", "fastspammer", "lifo"},
 	},
 	{
-		emoji: "☣️", title: "Traps & contagion",
+		emoji: "☣️", title: "Traps & contagion", icon: "dice",
 		desc: "Punishments that move on their own: plagues, mines, area traps, and the silent treatment.",
 		cmds: []string{"contagious", "minefield", "silencebell", "stealthmute"},
 	},
 	{
-		emoji: "🛡", title: "Anti-punishment shield",
+		emoji: "🛡", title: "Punishment shield", icon: "shield",
 		desc: "Admin-only, until server restart. The shielded player is immune to punishment effects; the moderator who applied one sees their messages spoofed as if it worked. 'backfire' also applies the punishment to that moderator, reverses a one-on-one /leash onto them, sends a forced /move back at them, applies a /forcename to them instead, and makes /kick or /ban disconnect or ban them instead — these backfires are silent, with only the normal success message. Discord kick/ban/mute/gag/warn/punish/move/cleararea also silently no-op while reporting success. /kickarea is intentionally not blocked; /mute in-game still works.",
 		cmds: []string{"antipunishshield"},
 	},
 	{
-		emoji: "🔊", title: "Audio / SFX",
+		emoji: "🔊", title: "Audio / SFX", icon: "note",
 		desc: "Forces audio side-effects on every IC line.",
 		cmds: []string{"sfxcurse", "unsfx"},
 	},
 	{
-		emoji: "🎙", title: "Voice chat",
+		emoji: "🎙", title: "Voice effects", icon: "gag",
 		desc: "Sabotage a player's server-relayed voice-chat audio — drop, gate, or stutter their Opus frames. Needs enable_voice. Supports 'global'.",
 		cmds: []string{"voicemute", "voicestatic", "voicegarble", "voicecutout", "voicestutter"},
 	},
 	{
-		emoji: "💥", title: "Stacking / chaos",
+		emoji: "💥", title: "Stacking / chaos", icon: "folder",
 		desc: "Combine multiple effects on a single target. /stack, /lovebomb, and /randompunishall support 'global'.",
 		cmds: []string{"stack", "torment", "lovebomb", "degrade",
 			"emoticon", "51", "icwarp", "megamaso", "maso",
 			"randompunishall", "togglerandompunish", "tournament"},
 	},
 	{
-		emoji: "💳", title: "Premium paywall",
+		emoji: "💳", title: "Premium paywall", icon: "disk",
 		desc: "Replace every message with a fake AO Gold / Skrapegropen Premium paywall notice. Branding rotates randomly. Supports 'global'. Remove with /unpunish -t gold.",
 		cmds: []string{"gold", "premium", "paywall"},
 	},
 	{
-		emoji: "🧹", title: "Removal & control",
+		emoji: "🧹", title: "Removal & control", icon: "scales",
 		desc: "Inspect and lift active punishments. /punishments lists what's on a player; /unpunish removes ALL types including lag and breaks leashes.",
 		cmds: []string{"punishments", "unpunish", "unlag", "unicwarp", "unlovebomb",
 			"un51", "unacademic", "unbabytalk", "undegrade",
@@ -145,7 +146,7 @@ var punishmentHelpGroups = []punishmentSubcategory{
 			"ununcannyvalley", "ununreliablenarrator", "unupsidedown", "unvalleygirl"},
 	},
 	{
-		emoji: "🚫", title: "Self-chaos block",
+		emoji: "🚫", title: "Self-chaos block", icon: "lock",
 		desc: "Prevent a player from using self-applied chaos commands (/maso, /megamaso, /potion, /coinflip). Mods can still punish them normally.",
 		cmds: []string{"blockpunishment", "unblockpunishment"},
 	},
