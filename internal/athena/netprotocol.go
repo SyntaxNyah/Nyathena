@@ -185,6 +185,8 @@ func serverFeatures(withArup bool) []string {
 		// Akashi's command-packet extension: the client may ask for the CML
 		// command list (and receives a refreshed copy when it changes).
 		"command_packets",
+		// Looks and text effects of IC messages (MEX).
+		"message_extras",
 	}
 	if withArup {
 		features = append(features, "arup")
@@ -527,6 +529,8 @@ func pktIC(client *Client, p *aolib.Packet) {
 	ownShowname := ms.Showname
 	ownFlip := ms.Flip
 	ownOffset := ms.Offset
+	ms.extras = client.nextExtras
+	ms.extras.message, ms.extras.character = decode(ms.Message), decode(ms.Character)
 	hasForcedIniswap := false
 	forcedIniswapUnlisted := false
 	forcedIniswapName := ""
@@ -1039,6 +1043,7 @@ func pktIC(client *Client, p *aolib.Packet) {
 				ms.PairedName = pairinfo.name
 				ms.PairedEmote = pairinfo.emote
 				ms.PairedOffset = pairinfo.offset
+				ms.extras.partnerLook = pairinfo.look
 				otherFlip, _ := strconv.Atoi(pairinfo.flip)
 				ms.PairedFlip = packetutil.FlipFromWire[otherFlip]
 				pairing = true
@@ -1145,7 +1150,11 @@ func pktIC(client *Client, p *aolib.Packet) {
 	// Use the client's own values (saved before any moderator-forced showname or
 	// iniswap override above) for state updates, so a forced substitute is never
 	// written back as the client's own stored state.
-	client.SetPairInfo(ownCharName, ownEmote, strconv.Itoa(packetutil.FlipToWire[ownFlip]), ownOffset)
+	ownLook := ms.extras.look
+	if hasForcedIniswap {
+		ownLook = "" // it would tell who is behind the forced character
+	}
+	client.SetPairInfo(ownCharName, ownEmote, strconv.Itoa(packetutil.FlipToWire[ownFlip]), ownOffset, ownLook)
 	client.SetLastMsg(ms.Message)
 	client.SetLastTextColor(strconv.Itoa(packetutil.TextColorToWire[ownTextColor]))
 	newShowname := ownShowname

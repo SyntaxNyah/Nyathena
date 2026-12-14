@@ -340,6 +340,7 @@ func applyPairGroupInjection(client *Client, ms *MSToClient) {
 	ms.PairedName = info.name
 	ms.PairedEmote = info.emote
 	ms.PairedOffset = info.offset
+	ms.extras.partnerLook = info.look
 	otherFlip, _ := strconv.Atoi(info.flip)
 	ms.PairedFlip = packetutil.FlipFromWire[otherFlip]
 

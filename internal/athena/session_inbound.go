@@ -79,9 +79,9 @@ func (client *Client) registerInbound() {
 }
 
 // handleUnknownHeader frames an unmodeled header positionally from the Fanta
-// wire so its handler still runs. FL (client→server feature advertisement) and
-// PW (password) are the two FantaCode headers aolib's canonical registry
-// doesn't model in this direction; everything else is dropped.
+// wire so its handler still runs. FL (client→server feature advertisement), PW
+// (password) and MEX (looks and text effects) are the FantaCode headers aolib's
+// canonical registry doesn't model in this direction; everything else is dropped.
 //
 // CML is the one inbound extension request: an empty CML packet (FantaCode
 // "CML#%", or {"$header":"CML"} on the JSON transport) asks for the command
@@ -125,6 +125,11 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 			return
 		}
 		pktPW(client, pkt)
+	case "MEX":
+		if client.Uid() == -1 {
+			return
+		}
+		pktMEX(client, pkt)
 	case "FL":
 		// aolib models FL as server→client only; the client's own FL arrives here.
 		pktFL(client, pkt)

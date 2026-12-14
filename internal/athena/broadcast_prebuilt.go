@@ -203,8 +203,14 @@ func broadcastToAreaFromOnce(senderIPID string, senderIsMod bool, a *area.Area, 
 	halloweenHauntOutgoing(p)
 	pb := newPrebuilt(p)
 	clients.ForEach(func(client *Client) {
-		if client.Area() == a && (senderIsMod || !client.IgnoresIPID(senderIPID)) {
-			client.sendPrebuilt(pb.forClient(client))
+		if client.Area() != a || (!senderIsMod && client.IgnoresIPID(senderIPID)) {
+			return
 		}
+		wire := pb.forClient(client)
+		if ms, ok := p.(*MSToClient); ok && wire != nil {
+			client.sendMessage(ms, wire)
+			return
+		}
+		client.sendPrebuilt(wire)
 	})
 }

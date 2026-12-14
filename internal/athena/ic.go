@@ -98,6 +98,9 @@ type MSToClient struct {
 	Blips                  string
 
 	AdditionalChars []AdditionalChar
+
+	// extras go in front of the message as a packet of their own (MEX).
+	extras messageExtras
 }
 
 // Header returns the AO2 header "MS".

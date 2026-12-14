@@ -362,6 +362,7 @@ type ClientPairInfo struct {
 	emote     string
 	flip      string
 	offset    string
+	look      string // what the last message brought with a MEX
 	wanted_id int
 }
 
@@ -613,6 +614,13 @@ type Client struct {
 	// transport but knows CML only as FantaCode, so the answer takes the form of
 	// the request and not of the connection.
 	cmlFanta atomic.Bool
+
+	// wantsExtras is set when the client asks for the extras of IC messages (an
+	// empty MEX). messageMu keeps a MEX and its MS together in the queue.
+	wantsExtras atomic.Bool
+	messageMu   sync.Mutex
+	// nextExtras came with a MEX for the next packet. Read loop only.
+	nextExtras messageExtras
 
 	// cmlMu guards cmlSent, the command list last sent to this client. Akashi's
 	// CommandListSender only re-sends when the list changed; Nyathena does the
@@ -1039,7 +1047,7 @@ func (client *Client) HandleClient() {
 		// handlers (registerInbound) run the existing pktXxx handlers; decode
 		// errors and handler panics route to the session's hooks set in
 		// NewClient.
-		client.sess.Receive([]byte(rawPacket))
+		client.receive(rawPacket)
 	}
 }
 
@@ -1250,7 +1258,15 @@ func (client *Client) Send(p aolib.Outgoing) {
 			logger.LogWarningf("dropped outbound %v - JSON encode failed: %v", p.Header(), err)
 			return
 		}
+		if ms, ok := p.(*MSToClient); ok {
+			client.sendMessage(ms, b)
+			return
+		}
 		client.sendBytes(b)
+		return
+	}
+	if ms, ok := p.(*MSToClient); ok {
+		client.sendMessage(ms, encodeFanta(ms))
 		return
 	}
 	client.SendPacket(p.Header(), p.Args()...)
@@ -1860,9 +1876,9 @@ func (client *Client) PairInfo() ClientPairInfo {
 }
 
 // SetPairInfo updates a client's pairing info.
-func (client *Client) SetPairInfo(name string, emote string, flip string, offset string) {
+func (client *Client) SetPairInfo(name string, emote string, flip string, offset string, look string) {
 	client.mu.Lock()
-	client.pair.name, client.pair.emote, client.pair.flip, client.pair.offset = name, emote, flip, offset
+	client.pair.name, client.pair.emote, client.pair.flip, client.pair.offset, client.pair.look = name, emote, flip, offset, look
 	client.mu.Unlock()
 }
 
