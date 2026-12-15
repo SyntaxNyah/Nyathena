@@ -63,7 +63,7 @@ lock_music = false
 
 # Antipunish (punishment-safe area): when true, shields every player currently
 # in this area from moderator-issued punishment-system effects - text effects,
-# dere archetypes, protocol/voice curses, traps, /stack, /charcurse, and every
+# dere archetypes, protocol curses, traps, /stack, /charcurse, and every
 # other punishment-list command are refused against a target standing here.
 # Real moderation enforcement (/ban, /mute, /kick) is unaffected and still
 # works normally. Staff can also toggle this at runtime with an ADMIN-only
@@ -76,13 +76,6 @@ lock_music = false
 # disable them so they can't be spammed. Staff with MODIFY_AREA can also flip
 # this at runtime with /judge <true|false>.
 # judge = true
-
-# Per-area voice-chat permission.  Omit this line to inherit the server-level
-# [Voice] default_area_voice_allowed setting.  Uncomment and set explicitly
-# (true/false) to override for quiet RP rooms, courtrooms, etc.
-# Moderators can also flip this at runtime with /voicearea on|off, which
-# ejects current voice participants when switched off.
-# voice_allowed = true
 
 [[Area]]
 name = "Courtroom"

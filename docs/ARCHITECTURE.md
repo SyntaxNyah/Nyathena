@@ -33,11 +33,11 @@ independent of the wire format.
 | Step | Direction | Packet | Handler | Server response |
 |---|---|---|---|---|
 | 1 | C→S | `HI` (HDID) | `pktHdid` | hash HDID, ban check, `ID` (player 0) |
-| 2 | C→S | `ID` (software/version) | `pktId` | `PN`, `FL`, `ASS`, `VS_CAPS` |
+| 2 | C→S | `ID` (software/version) | `pktId` | `PN`, `FL`, `ASS` |
 | 3 | C→S | `askchaa` | `pktResCount` | capacity checks, `joining=true`, `SI` |
 | 4 | C→S | `RC` | `pktReqChar` | `SC` character list (cached per reload) |
 | 5 | C→S | `RM` | `pktReqAM` | `SM` area + music list (Fanta cached; JSON now cached) |
-| 6 | C→S | `RD` | `pktReqDone` | UID, area 0, `DONE`, `BN`, `VS_CAPS`, ARUP state, roster sync, join broadcast, `ID` with real UID, MOTD/captcha |
+| 6 | C→S | `RD` | `pktReqDone` | UID, area 0, `DONE`, `BN`, ARUP state, roster sync, join broadcast, `ID` with real UID, MOTD/captcha |
 | 7 | C→S | `CC` | `pktChangeChar` | rate limit, stuck/tung checks, `ChangeCharacter` |
 | 8 | C→S | `CH` | `pktPing` | ping rate limit, `CHECK` |
 
@@ -46,9 +46,8 @@ Notes:
 - A join changes the **player count**, not CM/status/lock state. The join path
   therefore sends CM/status/lock ARUPs to the joining client only; existing
   clients already have that state.
-- `ID` and `VS_CAPS` are intentionally sent twice (early handshake and after
-  `RD`). Clients use the second `ID` to learn their real UID, and some WebAO
-  builds only initialize the voice panel after `DONE`.
+- `ID` is intentionally sent twice (early handshake and after `RD`). Clients
+  use the second `ID` to learn their real UID.
 - `SC` and JSON `SM` are serialized once per reload and shared. Before this,
   every join rebuilt several thousand character entries and the full JSON music
   list.

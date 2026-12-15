@@ -225,17 +225,14 @@ const (
 	PunishmentWide
 	// FromSoftware — replaces words that appear in config/fromsoft.txt with ***.
 	PunishmentFromSoftware
-	// Voice-chat punishments — applied in pktVSFrame (the documented voice
-	// relay hook), never in the IC text path. They manipulate the punished
-	// speaker's Opus frame flow — dropping, gating, or stale-repeating frames
-	// — so they cannot alter audio content (pitch-shift would need an Opus
-	// codec and CGO). Appended last so existing persisted SUBTYPE values keep
-	// their meaning. See voice_punishments.go.
-	PunishmentVoiceMute
-	PunishmentVoiceStatic
-	PunishmentVoiceGarble
-	PunishmentVoiceCutout
-	PunishmentVoiceStutter
+	// The five voice-chat punishments were here. Voice chat is gone, but their
+	// numbers stay taken so stored SUBTYPE values keep their meaning; stored
+	// ones are skipped when a player joins.
+	removedVoicePunishmentFirst
+	_
+	_
+	_
+	removedVoicePunishmentLast
 	// Grounded — replaces every IC line with a GoAnimate "grounded" tirade.
 	PunishmentGrounded
 	// Display punishments — manipulate which character sprites render in the
@@ -1005,13 +1002,6 @@ func (client *Client) HandleClient() {
 		// Raw packet rate limit: disconnect bots/flooders that send far more packets per
 		// second than any legitimate client ever would.
 		//
-		// Voice chat is the one deliberate exception. A 20 ms Opus frame means a speaker
-		// streams ~50 VS_FRAME packets per second, which blows straight past the limit
-		// below (tuned for chat/menu traffic) and would disconnect or ban every voice
-		// user. Voice has its own per-UID frame limiter (frame_rate_limit, applied by
-		// allowVoiceFrame inside pktVSFrame), so voice packets are exempted here and
-		// remain rate-limited where it actually matters.
-		//
 		// packet_flood_autoban decides whether that disconnect is also a ban. It is
 		// honoured here rather than assumed: the flag existed and was documented for a
 		// long time while nothing read it, so this path banned unconditionally and an
@@ -1019,7 +1009,7 @@ func (client *Client) HandleClient() {
 		// still fully protects the server -- the flood is off the socket either way, and
 		// the rate limit keeps rejecting it on every reconnect -- so the flag only
 		// controls whether a mistake is durable.
-		if !isVoicePacket(rawPacket) && client.CheckRawPacketRateLimit() {
+		if client.CheckRawPacketRateLimit() {
 			banning := config.PacketFloodAutoban
 			if banning {
 				client.SendServerMessage("You have been banned for packet flooding.")
@@ -1406,7 +1396,6 @@ func (client *Client) clientCleanup() {
 			hubHandleClientDisconnected(client)
 		}
 
-		leaveVoiceForClient(client)
 		if client.Area().PlayerCount() <= 1 {
 			client.Area().Reset()
 			releaseAreaNameOnEmpty(client.Area())
@@ -1431,7 +1420,6 @@ func (client *Client) clientCleanup() {
 		}
 		// A disconnecting CM's area banishments die with their session.
 		client.Area().RemoveBanishmentsByIssuer(client.Uid())
-		clearVoiceRateStateForUID(client.Uid())
 		players.RemovePlayer()
 		requestPlayerCountAdvertise()
 		client.Area().RemoveChar(client.CharID())
@@ -2048,6 +2036,9 @@ func (client *Client) restorePunishments() {
 			client.SetCharStuck(p.Value, expiresAt)
 		case db.PunishKindText:
 			pType := PunishmentType(p.Subtype)
+			if pType >= removedVoicePunishmentFirst && pType <= removedVoicePunishmentLast {
+				continue // voice chat is gone
+			}
 			var remaining time.Duration
 			if p.Expires != 0 {
 				remaining = time.Until(expiresAt)
@@ -2237,7 +2228,6 @@ func (client *Client) ChangeArea(a *area.Area) bool {
 		client.Area().RemoveBanishmentsByIssuer(client.Uid())
 		client.liftAreaMuteOnDeparture(a)
 		addToBuffer(client, "AREA", "Left area.", false)
-		leaveVoiceForClient(client)
 		if client.Area().PlayerCount() <= 1 {
 			client.Area().Reset()
 			releaseAreaNameOnEmpty(client.Area())
@@ -3709,16 +3699,6 @@ func (p PunishmentType) String() string {
 		return "wide"
 	case PunishmentFromSoftware:
 		return "fromsoftware"
-	case PunishmentVoiceMute:
-		return "voicemute"
-	case PunishmentVoiceStatic:
-		return "voicestatic"
-	case PunishmentVoiceGarble:
-		return "voicegarble"
-	case PunishmentVoiceCutout:
-		return "voicecutout"
-	case PunishmentVoiceStutter:
-		return "voicestutter"
 	case PunishmentGrounded:
 		return "grounded"
 	case PunishmentHideDisplay:
@@ -3879,48 +3859,6 @@ func (client *Client) CheckOOCRateLimit() bool {
 	}
 
 	client.oocMsgTimestamps = append(client.oocMsgTimestamps, now)
-	return false
-}
-
-// isVoicePacket reports whether raw is a voice-chat packet sent by the client.
-//
-// Voice traffic is the one legitimate packet class that runs at audio-frame
-// rate (a 20 ms Opus frame is ~50 VS_FRAME/s), so it must not be counted
-// against the raw packet flood detector, which is tuned for chat/menu traffic.
-// Voice has its own per-UID frame limiter (frame_rate_limit, applied by
-// allowVoiceFrame inside pktVSFrame), so exempting it here loses nothing.
-//
-// Only the four client→server voice headers count; the remaining VS_* headers
-// (VS_CAPS, VS_PEERS, VS_AUDIO) are server→client only and are never sent by a
-// legitimate client, so they are deliberately NOT exempted.
-func isVoicePacket(raw string) bool {
-	if raw == "" {
-		// Empty packets are handled earlier in the read loop.
-		return false
-	}
-	header := raw
-	if raw[0] == '{' {
-		// JSON-encoded packets discriminate on the $header field. Decode just
-		// that field — clients may reorder keys, so a positional prefix check
-		// is unreliable, and JSON voice chat IS supported (the VS_* codecs
-		// register both-wire), so a JSON-mode client streaming VS_FRAME must be
-		// exempted exactly like its FantaCode counterpart.
-		var env struct {
-			Header string `json:"$header"`
-		}
-		if err := json.Unmarshal([]byte(raw), &env); err != nil {
-			return false
-		}
-		header = env.Header
-	} else if idx := strings.IndexByte(raw, '#'); idx >= 0 {
-		// FantaCode: the header is everything before the first '#' separator
-		// (see NewPacket).
-		header = raw[:idx]
-	}
-	switch header {
-	case "VS_JOIN", "VS_LEAVE", "VS_FRAME", "VS_SPEAK":
-		return true
-	}
 	return false
 }
 

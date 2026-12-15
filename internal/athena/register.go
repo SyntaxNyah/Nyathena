@@ -2,8 +2,8 @@ package athena
 
 // Registers Nyathena's nonstandard packets into the library's decode registry.
 // The library (internal/packet) is a strict aolib-meta model; anything Nyathena
-// parses differently — the extended MS, the Athena-only TT, the bidirectional FL
-// and the VS_* voice extensions — is wired up here via aolib.RegisterPacket
+// parses differently — the extended MS, the Athena-only TT and the bidirectional
+// FL — is wired up here via aolib.RegisterPacket
 // instead of being baked into the library. SETCASE and CASEA are canonical since
 // aolib 2.6.0 and use the generated session hooks directly.
 
@@ -43,13 +43,4 @@ func init() {
 	// aolib does not model it yet.
 	packetutil.RegisterLocal("CML", cmlCodec())
 
-	// Voice chat (VS_*) — removed from the canonical spec (aa8d0fb); registered
-	// here as Nyathena server extensions, both-wire like TT.
-	packetutil.Register[*VS_CAPS]("VS_CAPS", vsCapsCodec())
-	packetutil.Register[*VS_AUDIO]("VS_AUDIO", vsAudioCodec())
-	packetutil.Register[*VS_FRAME]("VS_FRAME", vsFrameCodec())
-	packetutil.Register[*VS_PEERS]("VS_PEERS", vsPeersCodec())
-	packetutil.Register[*VS_JOINToServer]("VS_JOIN", vsJoinCodec())
-	packetutil.Register[*VS_LEAVEToServer]("VS_LEAVE", vsLeaveCodec())
-	packetutil.Register[*VS_SPEAKToServer]("VS_SPEAK", vsSpeakCodec())
 }

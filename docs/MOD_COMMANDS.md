@@ -82,7 +82,7 @@ Censor trips (AutoMod banned words and `censored_names.txt` shownames) alert eve
 
 ---
 
-## Voice Moderation
+## Muting
 
 | Command | Permission | Description |
 |---------|-----------|-------------|
@@ -219,7 +219,6 @@ Two things deliberately remain:
 | Protocol / viewport (6) | `/teleport /shakecurse /randomflip /forcecolor /nopreanim /forcepreanim` |
 | Timing | `/slowpoke /fastspammer /lifo` |
 | Audio | `/sfxcurse <uid> <sfx-url>` and `/unsfx` |
-| Voice chat (5) | `/voicemute /voicestatic /voicegarble /voicecutout /voicestutter` |
 | Traps & contagion (4) | `/contagious <type> /minefield /silencebell /stealthmute` |
 | Stacking / chaos | `/stack /torment /lovebomb /degrade /emoticon /51 /icwarp /megamaso /maso /randompunishall /togglerandompunish /tournament` |
 | Inspection | `/punishments [uid]` — active punishments with remaining durations (players: self only) |

@@ -905,11 +905,6 @@ packet_flood_autoban = true
 #   The default of 20 per 2 seconds (10/s average) sits safely between those two extremes:
 #   no legitimate player will ever reach it; any flooding bot is caught within 2 seconds.
 #
-# Voice-chat packets (VS_JOIN, VS_LEAVE, VS_FRAME, VS_SPEAK) are exempt from this limit:
-# a 20 ms Opus frame is ~50 packets/second while a speaker holds the mic, which would
-# otherwise trip this counter on every voice user. Voice has its own per-UID limiter
-# (frame_rate_limit below), so the exemption costs no protection.
-#
 # Set to 0 to disable raw packet rate limiting.
 # Default: 20 packets
 raw_packet_rate_limit = 20
@@ -1697,60 +1692,6 @@ guild_id = ""
 # Right-click the role in Server Settings > Roles and select "Copy Role ID".
 # Leave blank to allow all users to run commands (not recommended).
 mod_role_id = ""
-
-[Voice]
-
-# Opt-in server-relayed voice chat.  When enabled, clients that support
-# voice (e.g. a patched webAO) stream Opus audio frames over their existing
-# AO2 WebSocket connection; the server forwards each frame to every other
-# joined peer in the same area.
-#
-# Privacy: every frame travels client -> Athena -> other clients.  Peers
-# never connect to each other directly, so they cannot learn each other's
-# IPs (which is what TURN was used for in the previous WebRTC mode).
-# Athena itself sees every peer's IP, exactly as it does for chat packets.
-#
-# Disabled by default.  Set to true to allow voice clients to connect.
-enable_voice = false
-
-# Force push-to-talk on the client.  When true, clients are instructed to
-# transmit audio only while the user holds the PTT key.  When false, clients
-# may enable open-mic mode.
-ptt_only = true
-
-# Maximum number of simultaneous voice peers allowed in a single area.
-# Server-relay scales O(n) per sender (one fan-out per joined peer); the
-# hard limit is mostly about bandwidth and audibility, not CPU.
-max_peers_per_area = 6
-
-# Maximum size in bytes of a single VS_FRAME payload (the base64-encoded
-# Opus packet).  4000 bytes comfortably fits a 20 ms Opus frame at any
-# bitrate up to the codec's 510 kbps ceiling.  Oversized frames are dropped
-# silently - a misbehaving client will simply not be heard.
-max_frame_bytes = 4000
-
-# Default voice-allowed setting for areas that don't set `voice_allowed`
-# explicitly in areas.toml.  When true (default), every area permits voice
-# once enable_voice is on; set to false to make voice opt-in per area.
-# Moderators can hot-toggle any area at runtime with /voicearea on|off.
-default_area_voice_allowed = true
-
-# Per-UID rate limit on VS_JOIN packets.  Blunts join/leave spam.  Set
-# join_rate_limit = 0 to disable.
-join_rate_limit = 3
-join_rate_limit_window = 10
-
-# Per-UID rate limit on VS_FRAME packets (relayed audio frames).  At 20 ms
-# frames the nominal rate is 50/sec; the default 60-per-1-second cap leaves
-# ~20% jitter headroom while catching flooders.  Set frame_rate_limit = 0
-# to disable, but be aware the relay then has no per-client throughput cap.
-frame_rate_limit = 60
-frame_rate_limit_window = 1
-
-# Grace period, in seconds, before a newly-seen IPID may join voice chat.
-# Mirrors new_ipid_ooc_cooldown but scoped to voice.  Blunts drive-by
-# voice trolls on freshly-assigned IPs.  Set to 0 to disable.
-new_ipid_voice_cooldown = 30
 
 # ── MUDAE character collection ──────────────────────────────────────────────
 # MUDAE is a Mudae-style collection, trading and auction system layered on top

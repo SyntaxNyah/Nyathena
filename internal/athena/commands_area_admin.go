@@ -985,7 +985,7 @@ func cmdJudgeButtons(client *Client, args []string, _ string) {
 
 // Handles /punishmentsafe <true|false> - toggles punishment-safe mode in this
 // area. While enabled, moderators, shadow mods, and admins cannot apply any
-// punishment-system effect (text effects, dere archetypes, protocol/voice
+// punishment-system effect (text effects, dere archetypes, protocol
 // curses, traps, /stack, /charcurse, and the rest of the punishment list) to
 // a player currently standing in this area. Real moderation enforcement —
 // /ban, /mute, /kick — is unaffected and still works normally.

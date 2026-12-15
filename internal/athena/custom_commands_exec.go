@@ -42,7 +42,6 @@ import (
 type TestConfig struct {
 	EnableCasino        bool
 	EnableAccounts      bool
-	EnableVoice         bool
 	PunishmentsDisabled bool
 	BanLength           string
 }
@@ -500,7 +499,6 @@ func buildWorldFromLive(caller *Client) TestWorld {
 		Config: TestConfig{
 			EnableCasino:        config != nil && config.CasinoOn(),
 			EnableAccounts:      config != nil && config.EnableAccounts,
-			EnableVoice:         config != nil && config.EnableVoice,
 			PunishmentsDisabled: punishmentsGloballyDisabled.Load(),
 			BanLength:           banLen,
 		},

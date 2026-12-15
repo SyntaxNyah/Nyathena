@@ -19,7 +19,7 @@ func (client *Client) handle(mustJoin bool, fn func(*Client, *aolib.Packet), p a
 // registerInbound wires the aolib session's typed On*/OnCustom hooks so every
 // inbound packet reaches its existing pktXxx handler through a reconstructed
 // positional body. Canonical headers use the typed .on() helpers; Nyathena's
-// custom headers (MS, FL, TT, SETCASE, CASEA, VS_*) use OnCustom.
+// custom headers (MS, FL, TT, SETCASE, CASEA) use OnCustom.
 func (client *Client) registerInbound() {
 	s := client.sess
 
@@ -64,10 +64,6 @@ func (client *Client) registerInbound() {
 		fn       func(*Client, *aolib.Packet)
 	}{
 		{"TT", true, pktTT},
-		{"VS_JOIN", true, pktVSJoin},
-		{"VS_LEAVE", true, pktVSLeave},
-		{"VS_FRAME", true, pktVSFrame},
-		{"VS_SPEAK", true, pktVSSpeak},
 	} {
 		h := h
 		_ = s.OnCustom(h.header, func(p any) {

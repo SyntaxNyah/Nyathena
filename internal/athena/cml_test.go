@@ -23,7 +23,6 @@ func cmlAllFeaturesConfig(t *testing.T) {
 	conf.EnableCasino = true
 	conf.PebbleMode = true
 	conf.EnableAccounts = true
-	conf.EnableVoice = true
 	conf.EnableHub = true
 	conf.MudaeConfig.Enabled = true
 	config = conf

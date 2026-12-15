@@ -6,7 +6,7 @@
 
 This started as a personal server project and kind of spiralled. One punishment command becoming ten, a casino system, tag system, account system, a bunch of mini games and the whole time it kept being *fun* to add things, which is not always how software development goes. That's entirely down to how well Athena is built. Adding a new feature rarely meant slow build times or having to debug for hours in the codebase. It usually just meant writing the thing.
 
-This fork is a **120+ command punishment system** designed to give moderators a ridiculous, embarrassing amount of creative control over players to abuse as much as they want and mess with whether it be; backwards text, forced haiku, dere archetypes, voice corruption, contagious plagues, area traps, reversed message order, coinflip PvP challenges. It's purposefully excessive and a little sadistic, and that's the point. Abuse players to your hearts content! Beyond that: a Discord bot, a casino with 11 games, a full Mafia minigame, server-relayed voice chat over websockets, and a lot of smaller quality-of-life things that accumulated over time.
+This fork is a **120+ command punishment system** designed to give moderators a ridiculous, embarrassing amount of creative control over players to abuse as much as they want and mess with whether it be; backwards text, forced haiku, dere archetypes, contagious plagues, area traps, reversed message order, coinflip PvP challenges. It's purposefully excessive and a little sadistic, and that's the point. Abuse players to your hearts content! Beyond that: a Discord bot, a casino with 11 games, a full Mafia minigame, and a lot of smaller quality-of-life things that accumulated over time.
 
 ---
 
@@ -52,21 +52,6 @@ This is the main thing Nyathena exists for. All punishment commands support `-d 
 **PvP:** `/coinflip <heads|tails>` — area-scoped 30-second challenge where both players must pick opposite sides.
 
 **Remove:** `/unpunish <uid>` (everything including lag), `/unpunish -t <type> <uid>` (specific), or `/unpunish all` (entire area). Regular mods cannot lift punishments applied by an admin or shadow mod.
-
-### Server-Relayed Voice Chat (`enable_voice = true`)
-
-> **Compatible clients only.** Voice chat requires a WebSocket-capable AO2 client that implements the Nyathena voice protocol. The two known working clients are **[webao.miku.pizza](https://webao.miku.pizza)** (SyntaxNyah's hosted WebAO instance) and [**LemmyAO**](https://github.com/syntaxnyah/lemmyao), SyntaxNyah's fork of the AO2 desktop client. Standard AO2 and unmodified WebAO builds do not support voice and will simply not see the voice channel.
-
-Audio travels client → Athena → area peers. There is no peer-to-peer path, so players never learn each other's IPs from the voice connection. The server relays 20 ms Opus frames at 48 kHz as opaque base64 blobs — it never decodes audio, so the relay is CGO-free and codec-agnostic.
-
-Voice punishment commands (manipulate the frame flow, not the audio signal itself):
-- `/voicemute` — drops every frame; silent to the room
-- `/voicestatic` — drops ~60% of frames; choppy and breaking up
-- `/voicegarble` — drops ~88% of frames; barely intelligible
-- `/voicecutout` — gates frames on a ~650 ms on/off cycle; walkie-talkie effect
-- `/voicestutter` — randomly replays the previous frame; glitchy voice stutter
-
-Moderation: `/vmute`, `/vban`, `/voicearea on|off`, per-area join and frame rate limits, new-IPID cooldown.
 
 ### Casino System (`enable_casino = true`)
 
@@ -451,7 +436,6 @@ Key options beyond upstream defaults (`config/config.toml`):
 | `enable_casino` | Enable casino and player accounts |
 | `iphub_api_key` | IPHub key for VPN/proxy firewall |
 | `automod_enabled` / `automod_action` | AutoMod word enforcement |
-| `enable_voice` | Server-relayed voice chat |
 | `enable_area_logging` | Per-area rotating log files |
 | `webhook_url` | Discord webhook for modcall notifications |
 | `punishment_webhook_url` | Discord webhook for ban/kick embeds |
@@ -513,7 +497,7 @@ Picking Go for an AO2 server was genuinely one of the best decisions that could 
 
 Spending months adding feature after feature to Nyathena and genuinely enjoying it the whole time  is a testament to how clean the original upstream base is is. 
 
-The package layout makes alot of sense. The addition of using a TOML config is easy to extend. The permission system is flexible without being overengineered and I was able to extend it to things such as full on account systems. Every time something new needed to be integrated in, it went in without too much trouble. The discord bot, the casino, the voice relay, the punishment system with its considerly bloated amounts of code, all of it hooks into structure that MangosArentLiterature laid down first, and all of it hangs together because the base is solid.
+The package layout makes alot of sense. The addition of using a TOML config is easy to extend. The permission system is flexible without being overengineered and I was able to extend it to things such as full on account systems. Every time something new needed to be integrated in, it went in without too much trouble. The discord bot, the casino, the punishment system with its considerly bloated amounts of code, all of it hooks into structure that MangosArentLiterature laid down first, and all of it hangs together because the base is solid.
 
 If you're running an AO2 server and don't need the chaos layer, **please use upstream Athena**. It's focused, well-tested, and exactly what it sets out to be. Nyathena is the chaotic abusive insanity fork that spiraled way way way further  away from upstream Athena. If you want a solid AO experience without any bloat, it's recommended to use the real thing.
 

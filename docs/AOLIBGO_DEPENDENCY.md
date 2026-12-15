@@ -18,7 +18,7 @@ encoder/validator are removed.
 
 - **Canonical packets** — typed `aolib.*` structs; JSON via `aolib.Encode(p, WireJSON)` (enum names, JSON numbers, booleans, `{x,y}` offsets). FantaCode via `aolib.Encode(p, WireFanta)` / `aolib.NewPacket`.
 - **`internal/packetutil`** — re-exposes the small set of things aolib keeps unexported: wire-int enum maps (`DeskModifierFromWire`, `TextColorToWire`, `PenaltyBarToWire`, …), FantaCode helpers (`Itoa`, `AtoiOrZero`, `BoolToWire`, …), and the custom-packet codec dispatch (`RegisterCodec` / `Encode` / `Decode` / `DecodeToBody` / `BuildJSONFromArgs`) plus an s2c parser registry for the type-erased `SendPacket(header, args…)` path.
-- **Extensions** — registered via the canonical `aolib.RegisterCodec` both-wire point: `FL` (bidirectional), `MS` (typed JSON bridge + `additional_chars`), `TT`, `SETCASE`, `CASEA`, and the `VS_*` voice packets.
+- **Extensions** — registered via the canonical `aolib.RegisterCodec` both-wire point: `FL` (bidirectional), `MS` (typed JSON bridge + `additional_chars`), `TT`, `SETCASE` and `CASEA`.
 
 ## Extensions preserved
 
@@ -26,7 +26,6 @@ encoder/validator are removed.
 |---|---|---|
 | MS `additional_chars` (multi-pair) | `internal/athena/ms_codec.go` | `msCodec()` — `EncodeJSON` injects `additional_chars` |
 | `TT` / `SETCASE` / `CASEA` | `internal/athena/codecs.go` | `RegisterCodec` |
-| `VS_*` voice | `internal/athena/voice_codecs.go` | `RegisterCodec` |
 | `FL` (bidirectional) | `internal/athena/register.go` | `RegisterCodec` |
 
 ## References

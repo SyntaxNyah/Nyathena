@@ -205,7 +205,7 @@ All punishment commands require `MUTE` permission unless noted (`/leash` is the 
 
 The `-h` flag works on every applicator: single-effect commands (`/tsundere 7 -h`, `/tsundere global -h`), `/stack`, `/lovebomb`, `/sfxcurse`, `/shrink` / `/grow` / `/wide`, `/randompunishall` (also suppresses the area-wide "unleashed random chaos" announcement), `/translator curse`, and `/icwarp <uid>`. Self-applied effects (`/megamaso`, `/maso`) and the PvP `/coinflip` mini-game are unaffected since they aren't moderator-issued.
 
-`/help punishment` is grouped by sub-theme (text effects / dere archetypes / animal filters / themed quotes / persona / protocol-viewport / audio / voice / timing / traps & contagion / stacking / removal) so the long list is scannable.
+`/help punishment` is grouped by sub-theme (text effects / dere archetypes / animal filters / themed quotes / persona / protocol-viewport / audio / timing / traps & contagion / stacking / removal) so the long list is scannable.
 
 **Inspect:** `/punishments` lists your own active punishments with remaining durations (includes lag, mute, jail). Moderators run `/punishments <uid>` to inspect any player — entries show custom data, reason, and issuer tier.
 
@@ -296,14 +296,6 @@ Mechanic punishments hooked after the IC broadcast (`punishmentMechanicsOnIC`, `
 - `/sfxcurse <uid> <sfx-url>` — forces an SFX file to play on every IC message; URL must be `http(s)://…` or under `/base/sounds/…`
 - `/unsfx <uid>` — lifts the SFX curse
 
-#### Voice Chat (5)
-Sabotage a player's server-relayed voice-chat audio. Require `enable_voice` and `MUTE`; support `-d`/`-r`/`-h`, comma-separated UIDs, `global`, `/stack`, `/unpunish` and DB persistence exactly like the text punishments. They act on the punished speaker's Opus frame *flow* in the documented `pktVSFrame` hook — the relay never decodes audio, so they stay CGO-free (no pitch-shift). Unlike `/vmute` (which ejects an IPID from voice entirely), these keep the target in the room and just corrupt what the room hears.
-- `/voicemute <uid>` — drops every one of the target's voice frames; silent to the room
-- `/voicestatic <uid>` — drops ~60% of frames; choppy, breaking up
-- `/voicegarble <uid>` — drops ~88% of frames; barely intelligible
-- `/voicecutout <uid>` — gates frames on a ~650 ms on/off cycle; walkie-talkie effect
-- `/voicestutter <uid>` — randomly replays the previous frame; a glitchy voice stutter
-
 #### Dere Archetypes (25)
 Original 10: `/tsundere`, `/yandere`, `/kuudere`, `/dandere`, `/deredere`, `/himedere`, `/kamidere`, `/undere`, `/bakadere`, `/mayadere`
 
@@ -347,7 +339,7 @@ Area-scoped 30-second PvP challenge. Players must choose opposite sides.
 ```
 
 #### Punishment Audit Log
-By default, every `ADMIN` gets a live `[AUDIT]` OOC alert whenever a moderator issues a punishment-system command (dere archetypes, text effects, protocol/viewport curses, traps, voice curses, `/stack`, etc.) — naming the issuing moderator (real name, not the shadow-anonymized one — admins always see through `SHADOW`), the punishment, the target(s), and the reason/duration, even when the command was run with `-h` (which only suppresses the *target*-facing notice, never the admin-facing one). Every trip is also written to the server's persistent audit log (`logger.WriteAudit`) so the record survives a restart. The issuing admin (if the issuer is themselves an admin) never gets their own alert. Self-applied effects (`/maso`, `/megamaso`), the showname-punisher drip, and a bystander catching a contagion are never reported since they aren't a moderator issuing a fresh command.
+By default, every `ADMIN` gets a live `[AUDIT]` OOC alert whenever a moderator issues a punishment-system command (dere archetypes, text effects, protocol/viewport curses, traps, `/stack`, etc.) — naming the issuing moderator (real name, not the shadow-anonymized one — admins always see through `SHADOW`), the punishment, the target(s), and the reason/duration, even when the command was run with `-h` (which only suppresses the *target*-facing notice, never the admin-facing one). Every trip is also written to the server's persistent audit log (`logger.WriteAudit`) so the record survives a restart. The issuing admin (if the issuer is themselves an admin) never gets their own alert. Self-applied effects (`/maso`, `/megamaso`), the showname-punisher drip, and a bystander catching a contagion are never reported since they aren't a moderator issuing a fresh command.
 
 ```
 /punishaudit <on|off>   # ADMIN — toggle these alerts for your own session (default: on)
@@ -715,7 +707,7 @@ Stacks freely with `mirror_area` and `punishment_area` on the same area.
 ### Punishment-Safe Area (`antipunish`)
 Per-area shield that makes a room a safe haven from the punishment system. Enable with `antipunish = true` on an area's entry in `areas.toml`, or toggle it live with the ADMIN-only `/punishmentsafe <true|false>` (also accepts `on`/`off`).
 
-While enabled, **no moderator — regular mod, shadow mod, or admin — can land any punishment-system effect** on a player currently standing in that area: every text effect, dere archetype, themed quote replacer, persona effect, visibility/cosmetic punishment, protocol/viewport curse, timing effect, voice curse, trap/contagion command, `/stack`, `/lovebomb`, `/sfxcurse`, `/forcecolor`, `/translator curse`, `/randompunishall`, `/icwarp`, `/charcurse`, and punishments applied through the Discord bridge are all refused against a target in a punishment-safe area. The issuing moderator gets a message naming which target(s) were shielded; targets outside the area are unaffected by the same command. **Real moderation enforcement is untouched** — `/ban`, `/mute`, and `/kick` work exactly as normal in a punishment-safe area, so actual rule-breakers can still be dealt with.
+While enabled, **no moderator — regular mod, shadow mod, or admin — can land any punishment-system effect** on a player currently standing in that area: every text effect, dere archetype, themed quote replacer, persona effect, visibility/cosmetic punishment, protocol/viewport curse, timing effect, trap/contagion command, `/stack`, `/lovebomb`, `/sfxcurse`, `/forcecolor`, `/translator curse`, `/randompunishall`, `/icwarp`, `/charcurse`, and punishments applied through the Discord bridge are all refused against a target in a punishment-safe area. The issuing moderator gets a message naming which target(s) were shielded; targets outside the area are unaffected by the same command. **Real moderation enforcement is untouched** — `/ban`, `/mute`, and `/kick` work exactly as normal in a punishment-safe area, so actual rule-breakers can still be dealt with.
 
 The shield also closes the indirect paths a punishment could otherwise reach a protected player through: a contagion carrier cannot infect a bystander who is standing in a punishment-safe area, a `/minefield` carrier's mine cannot detonate while they're in one, and a `/silencebell` trap cannot be armed in one (nor does it trigger if the area became punishment-safe after arming). `/megamaso`, `/maso`, `/potion`, and `/coinflip` are unaffected since they're self-applied or consensual, not moderator-issued.
 
@@ -905,7 +897,6 @@ On top of the scoring there is one **deterministic action**, `raidGuardModcallNu
 **Signals that were measured and deliberately rejected — this matters as much as the ones kept**, because a plausible-sounding signal that doesn't actually separate the populations is just a way to false-positive real players:
 - **Multiple HDIDs sharing one IPID.** Sounds like multi-accounting, but occurred at statistically identical rates in raid and clean traffic — **4.7% vs 5.0%**. Two people behind the same NAT is exactly as common during a raid as on an ordinary evening.
 - **CT:MS ratio** (OOC-to-IC packet ratio). *Inverts* — it did not merely fail to separate the populations, it pointed the wrong way, so using it would have penalized normal chatty players over quiet raiders.
-- **Repeated `VS_JOIN`.** Also inverts, and for a codebase-specific reason: Nyathena's own `pktVSFrame`/voice-join handling has an explicit "client is retrying while already joined" branch (`internal/athena/voice.go`), so a legitimate client resending `VS_JOIN` is expected, documented behaviour here — not an attack signature to score against.
 - **Evidence / flip / realization / text_color field misuse.** No signal in either dataset. Included in the initial hypothesis because they're all fields a naive bot script might mishandle; in practice neither raiders nor real players misuse them measurably, so scoring on them would have added noise with no separating power.
 
 **Safety design — this is the part that matters most, because the one thing this feature must never do is ban a legitimate player:**
@@ -1249,21 +1240,6 @@ Pinned by `spectate_arup_test.go`: what each lock/spectate combination advertise
 ### Recipe Step Variety
 `/recipe` rotates through Step 1 → Step 4 with **separate verb pools per step** (prep / combine / cook / plate). A stream of `/recipe` lines now reads like a real recipe instead of the same template.
 
-### Server-Relayed Voice Chat
-Opt-in voice chat. Every audio frame travels **client → Athena → other clients in the same area** — there is no peer-to-peer path, so peers cannot learn each other's IPs via packet sniffing (which is what TURN was previously used for in the now-removed WebRTC mode). Athena itself sees every peer's IP, exactly as it does for chat packets.
-
-Audio: 20 ms Opus frames at 48 kHz, base64-encoded on the wire. The server treats each frame as an opaque blob and just re-broadcasts it (one fan-out per joined peer). No Opus decode happens server-side, so the relay is codec-agnostic and CGO-free.
-
-The `pktVSFrame` voice-effects hook (between the rate-limit check and the broadcast call) is now used by the **voice-chat punishments** — `/voicemute`, `/voicestatic`, `/voicegarble`, `/voicecutout`, `/voicestutter` — in `internal/athena/voice_punishments.go`. They drop, gate, or stale-repeat a punished speaker's frames; because the relay never decodes audio, they manipulate frame *flow* only. Codec-level DSP such as pitch-shifting would need an Opus decoder and CGO and stays out of scope. See **Voice Chat (5)** under the punishment list above.
-
-Protocol (`internal/athena/voice.go`):
-- `VS_CAPS#<enabled>#<ptt>#<max_peers>#<codec>#<sample_rate>#<frame_ms>#<max_frame_bytes>#%` — S→C handshake
-- `VS_JOIN` / `VS_LEAVE` / `VS_PEERS` — room membership
-- `VS_FRAME` (C→S) / `VS_AUDIO#<from_uid>#<b64>#%` (S→C) — audio relay
-- `VS_SPEAK#<uid>#<on_off>#%` — speaking indicator
-
-Moderation: IPID-scoped `/vmute` and `/vban`, per-area `/voicearea on|off`, per-UID join and frame rate limits, new-IPID cooldown — all in `internal/athena/voice_mod.go` and `voice_commands.go`. Disabled by default; toggle with `enable_voice = true` under `[Voice]`.
-
 ### Streaming Music URLs
 Both the `/play <url>` command and a client-sent **MC** packet carrying a raw `http(s)://` URL (e.g. WebAO typing a custom track) play streaming audio. The URL's host must be in `config/cdns.txt`; an un-whitelisted host is rejected with an OOC **"Illegal origin"** notice rather than being silently dropped. The URL is re-broadcast byte-for-byte — the server never mangles it.
 
@@ -1353,7 +1329,7 @@ runs `/gm` in an ordinary (non-lobby, see `hub_allow_lobby_claim`) area and
 **that area becomes the hub root**, or runs `/gm new [name]` to create a brand-new
 personal room anywhere and be moved into it (this is the escape hatch when the
 current area is protected). The GM adds rooms with `/hub area add <name>`; added
-rooms are created with `area.NewAreaWithVoiceDefault` (inheriting the root's
+rooms are created with `area.NewArea` (inheriting the root's
 background, iniswap and no-interrupt settings) and appended to the live area
 list. Added rooms are never persisted; when the last GM disconnects (or is
 demoted) the hub collapses and they are deleted. Walking out of all the hub's

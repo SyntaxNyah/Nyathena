@@ -2,7 +2,7 @@
    Nyathena fork addition: punishment audit alerts.
 
    Whenever a moderator issues one of the punishment-system commands (dere
-   archetypes, text effects, protocol/viewport curses, traps, voice curses,
+   archetypes, text effects, protocol/viewport curses, traps,
    stacking, etc.) every ADMIN-permission holder gets a live OOC alert naming
    the issuing moderator -- mirroring the existing censor-trip alert pattern
    (censor_alerts.go). This gives admins default visibility into what
@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MangosArentLiterature/Athena/internal/logger"
 	aolib "github.com/AO-Underground/aolib/go/v2"
+	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
 )
 

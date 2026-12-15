@@ -37,7 +37,6 @@ type Command struct {
 	economyCmd bool   // when true, command requires either casino or Pebble Mode
 	accountCmd bool   // when true, command requires the account system (works without EnableCasino so long as EnableAccounts is true)
 	mudaeCmd   bool   // when true, command requires MUDAE
-	voiceCmd   bool   // when true, command is hidden/disabled if EnableVoice is false
 	hubCmd     bool   // when true, command is hidden/disabled if the hub system (EnableHub) is false
 	category   string // help category (e.g. "general", "casino", "punishment")
 	publicHelp bool   // when true, command is listed in /help (and /help <cmd> shows usage) for everyone, even users who lack reqPerms
@@ -714,123 +713,6 @@ func initCommands() {
 			desc:     "Mutes users(s) from IC, OOC, changing music, and/or judge controls.",
 			reqPerms: permissions.PermissionField["MUTE"],
 			category: "moderation",
-		},
-		"vmute": {
-			handler:  cmdVmute,
-			minArgs:  1,
-			usage:    "Usage: /vmute [-d seconds] [-r reason] <ipid1>,<ipid2>...",
-			desc:     "Mutes an IPID from voice chat.  Any live clients are ejected.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vunmute": {
-			handler:  cmdVunmute,
-			minArgs:  1,
-			usage:    "Usage: /vunmute <ipid1>,<ipid2>...",
-			desc:     "Lifts a voice mute.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vban": {
-			handler:  cmdVban,
-			minArgs:  1,
-			usage:    "Usage: /vban [-d seconds] [-r reason] <ipid1>,<ipid2>...",
-			desc:     "Bans an IPID from voice chat.  Any live clients are ejected.",
-			reqPerms: permissions.PermissionField["BAN"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vunban": {
-			handler:  cmdVunban,
-			minArgs:  1,
-			usage:    "Usage: /vunban <ipid1>,<ipid2>...",
-			desc:     "Lifts a voice ban.",
-			reqPerms: permissions.PermissionField["BAN"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vkick": {
-			handler:  cmdVkick,
-			minArgs:  1,
-			usage:    "Usage: /vkick <uid1>,<uid2>...  |  /vkick -i <ipid1>,<ipid2>...",
-			desc:     "Ejects one or more clients from voice chat without persistent punishment.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vlist": {
-			handler:  cmdVlist,
-			minArgs:  0,
-			usage:    "Usage: /vlist",
-			desc:     "Lists voice participants in the current area.",
-			reqPerms: permissions.PermissionField["NONE"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"vbans": {
-			handler:  cmdVbans,
-			minArgs:  0,
-			usage:    "Usage: /vbans",
-			desc:     "Lists active voice mutes and voice bans.",
-			reqPerms: permissions.PermissionField["BAN"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"voicearea": {
-			handler:  cmdVoiceArea,
-			minArgs:  0,
-			usage:    "Usage: /voicearea on|off",
-			desc:     "Toggles voice chat for the current area.  Ejects participants when turned off.",
-			reqPerms: permissions.PermissionField["MODIFY_AREA"],
-			voiceCmd: true,
-			category: "voice",
-		},
-		"voicemute": {
-			handler:  cmdVoiceMute,
-			minArgs:  1,
-			usage:    "Usage: /voicemute [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
-			desc:     "Voice punishment: silently drops every one of the target's voice-chat frames.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "punishment",
-		},
-		"voicestatic": {
-			handler:  cmdVoiceStatic,
-			minArgs:  1,
-			usage:    "Usage: /voicestatic [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
-			desc:     "Voice punishment: drops ~60% of the target's voice frames — choppy, breaking up.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "punishment",
-		},
-		"voicegarble": {
-			handler:  cmdVoiceGarble,
-			minArgs:  1,
-			usage:    "Usage: /voicegarble [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
-			desc:     "Voice punishment: drops ~88% of the target's voice frames — barely intelligible.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "punishment",
-		},
-		"voicecutout": {
-			handler:  cmdVoiceCutout,
-			minArgs:  1,
-			usage:    "Usage: /voicecutout [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
-			desc:     "Voice punishment: gates the target's voice on a walkie-talkie on/off cycle.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "punishment",
-		},
-		"voicestutter": {
-			handler:  cmdVoiceStutter,
-			minArgs:  1,
-			usage:    "Usage: /voicestutter [-d duration] [-r reason] [-h] global | <uid1>,<uid2>...",
-			desc:     "Voice punishment: randomly replays stale frames — a glitchy voice stutter.",
-			reqPerms: permissions.PermissionField["MUTE"],
-			voiceCmd: true,
-			category: "punishment",
 		},
 		"narrator": {
 			handler:  cmdNarrator,
@@ -3719,7 +3601,6 @@ var helpCategoryList = []helpCategory{
 	{"chips", "💰", "Economy", "Pebble shop / legacy chip shop, tags, and balance commands.", "list", "Games"},
 	{"jobs", "💼", "Jobs", "Earn Pebbles (Pebble Mode) or chips (Casino) — cooldown-based jobs.", "page", "Games"},
 	{"moderation", "🔨", "Moderation", "Mute, kick, ban, jail, and other staff tools.", "hammer", "Moderation"},
-	{"voice", "🎙️", "Voice Chat", "Voice-chat moderation and per-area controls.  Requires a WebAO client with WebRTC support.", "gag", "Moderation"},
 	{"punishment", "🎭", "Punishments", "Text-effect and behaviour punishments for players.", "star", "Punishments"},
 	{"admin", "⚙️", "Admin", "Server configuration, user management, runtime tweaks.", "gear", "Server"},
 }
@@ -3744,7 +3625,7 @@ func clientCanUseCommand(client *Client, name string, cmd Command) bool {
 
 // commandModeAllowed applies the server-wide feature gates for a command.
 // Centralising the checks keeps runtime dispatch and /help visibility in sync.
-func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn bool) bool {
+func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, hubOn, mudaeOn bool) bool {
 	if cmd.casinoCmd && !casinoOn {
 		return false
 	}
@@ -3764,9 +3645,6 @@ func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, hu
 	if cmd.mudaeCmd && !mudaeOn {
 		return false
 	}
-	if cmd.voiceCmd && !voiceOn {
-		return false
-	}
 	if cmd.hubCmd && !hubOn {
 		return false
 	}
@@ -3776,13 +3654,12 @@ func commandModeAllowed(cmd Command, casinoOn, pebbleOn, accountsOn, voiceOn, hu
 // commandModes reports the server-wide feature gates for the current config.
 // It is the single place that knows how each gate is read, so ParseCommand,
 // /help and the CML command list can never disagree about availability.
-func commandModes() (casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn bool) {
+func commandModes() (casinoOn, pebbleOn, accountsOn, hubOn, mudaeOn bool) {
 	casinoOn = config != nil && config.CasinoOn()
 	pebbleOn = config != nil && config.PebbleOn()
 	// Account commands are available when either the casino (which uses
 	// accounts) or the standalone account system is enabled.
 	accountsOn = config != nil && (config.CasinoOn() || config.EnableAccounts)
-	voiceOn = config != nil && config.EnableVoice
 	hubOn = config != nil && config.EnableHub
 	mudaeOn = config != nil && config.MudaeOn()
 	return
@@ -3790,7 +3667,7 @@ func commandModes() (casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn boo
 
 // ParseCommand calls the appropriate function for a given command.
 func ParseCommand(client *Client, command string, args []string) {
-	casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow := commandModes()
+	casinoEnabled, pebbleEnabledNow, accountsEnabled, hubEnabledNow, mudaeEnabledNow := commandModes()
 
 	if command == "help" {
 		// /help mudae [page] uses a dedicated paginated renderer. Handle it
@@ -3827,11 +3704,11 @@ func ParseCommand(client *Client, command string, args []string) {
 					// sub-theme (text effects, dere, animal, themed quote,
 					// timing/visibility, etc.) so players and mods can scan it.
 					if cat.name == "punishment" {
-						client.SendServerMessage(renderPunishmentHelp(client, casinoEnabled, accountsEnabled, voiceEnabledNow))
+						client.SendServerMessage(renderPunishmentHelp(client, casinoEnabled, accountsEnabled))
 						return
 					}
 					if cat.name == "pebble" {
-						client.SendServerMessage(renderPebbleHelp(client, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow))
+						client.SendServerMessage(renderPebbleHelp(client, casinoEnabled, pebbleEnabledNow, accountsEnabled, hubEnabledNow, mudaeEnabledNow))
 						return
 					}
 					var lines []string
@@ -3839,7 +3716,7 @@ func ParseCommand(client *Client, command string, args []string) {
 						if cmd.category != cat.name {
 							continue
 						}
-						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
+						if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, hubEnabledNow, mudaeEnabledNow) {
 							continue
 						}
 						if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {
@@ -3867,7 +3744,7 @@ func ParseCommand(client *Client, command string, args []string) {
 
 			// Not a category — try to look up as a specific command
 			cmd, exists := Commands[cmdName]
-			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
+			if exists && commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, hubEnabledNow, mudaeEnabledNow) {
 				if clientCanUseCommand(client, cmdName, cmd) || cmd.publicHelp {
 					client.SendServerMessage(cmd.usage)
 				} else {
@@ -3911,7 +3788,7 @@ func ParseCommand(client *Client, command string, args []string) {
 				if cmd.category != cat.name {
 					continue
 				}
-				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, voiceEnabledNow, hubEnabledNow, mudaeEnabledNow) {
+				if !commandModeAllowed(cmd, casinoEnabled, pebbleEnabledNow, accountsEnabled, hubEnabledNow, mudaeEnabledNow) {
 					continue
 				}
 				if clientCanUseCommand(client, name, cmd) || cmd.publicHelp {
@@ -3962,10 +3839,6 @@ func ParseCommand(client *Client, command string, args []string) {
 	}
 	if cmd.mudaeCmd && !mudaeEnabledNow {
 		client.SendServerMessage("MUDAE is not enabled on this server.")
-		return
-	}
-	if cmd.voiceCmd && !voiceEnabledNow {
-		client.SendServerMessage("Voice chat is not enabled on this server.  Set enable_voice = true in [Voice] to use voice commands.")
 		return
 	}
 	if clientCanUseCommand(client, command, cmd) {

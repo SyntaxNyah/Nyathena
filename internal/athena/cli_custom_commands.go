@@ -360,7 +360,6 @@ func syntheticTestWorld(args []string) TestWorld {
 		Config: TestConfig{
 			EnableCasino:        config != nil && config.CasinoOn(),
 			EnableAccounts:      config != nil && config.EnableAccounts,
-			EnableVoice:         config != nil && config.EnableVoice,
 			PunishmentsDisabled: punishmentsGloballyDisabled.Load(),
 		},
 		Areas:     []TestArea{{Name: "Area 0"}},
@@ -406,9 +405,9 @@ func runCustomTest(name string, args []string) {
 	res := executeCustomCommandPure(world, custom, args, customTestNow)
 
 	fmt.Println("  Input:")
-	fmt.Printf("    config: punishments=%v casino=%v accounts=%v voice=%v\n",
+	fmt.Printf("    config: punishments=%v casino=%v accounts=%v\n",
 		res.World.Config.PunishmentsDisabled, res.World.Config.EnableCasino,
-		res.World.Config.EnableAccounts, res.World.Config.EnableVoice)
+		res.World.Config.EnableAccounts)
 	fmt.Printf("    caller: UID %d %q\n", res.World.CallerUID, callerNameForTest(world))
 	fmt.Printf("    players: %s\n", testPlayerList(world))
 	fmt.Printf("    areas: %s\n", testAreaList(world))

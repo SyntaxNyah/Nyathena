@@ -150,10 +150,10 @@ func cmlCodec() packetutil.Codec {
 // commandModeAllowed), so CML can never advertise a command that ParseCommand
 // would refuse, or hide one it would accept.
 func buildCommandList(c *Client) (*CML, error) {
-	casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn := commandModes()
+	casinoOn, pebbleOn, accountsOn, hubOn, mudaeOn := commandModes()
 	entries := make([]cmlEntry, 0, len(Commands))
 	for name, cmd := range Commands {
-		if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, voiceOn, hubOn, mudaeOn) {
+		if !commandModeAllowed(cmd, casinoOn, pebbleOn, accountsOn, hubOn, mudaeOn) {
 			continue
 		}
 		if !clientCanUseCommand(c, name, cmd) {

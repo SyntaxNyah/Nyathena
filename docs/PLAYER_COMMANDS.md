@@ -58,7 +58,6 @@ For moderator-only commands, see [`MOD_COMMANDS.md`](MOD_COMMANDS.md). For casin
 | `/translate <text> <language>` | Translate text with DeepL (25-second cooldown) |
 | `/getmusic` | Show the URL of the song playing in this area and re-send the MC packet to just you (handy when your client's audio bugged out). |
 | `/randomsong` | Play a random track. Tiered cooldown: 20s for players, 5s for DJs, none for mods. |
-| `/vlist` | List the voice-chat participants in your area (servers with `enable_voice`) |
 
 ---
 

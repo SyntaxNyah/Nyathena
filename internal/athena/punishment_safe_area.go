@@ -25,7 +25,7 @@ import (
 // marked punishment-safe, meaning moderators, shadow mods, and admins cannot
 // land any punishment-system effect on it. Real moderation enforcement
 // (/ban, /mute, /kick) never consults this — it only gates the
-// punishment-system commands (text effects, dere archetypes, protocol/voice
+// punishment-system commands (text effects, dere archetypes, protocol
 // curses, traps, /stack, /charcurse, and the rest of the punishment list).
 func punishmentSafeBlocked(target *Client) bool {
 	return punishmentSafeArea(target.Area())

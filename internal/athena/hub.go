@@ -806,20 +806,18 @@ func createPersonalHub(c *Client, requested, bg, doc, description string) (*Hub,
 		}
 	}
 	bufSize := 0
-	voiceDefault := true
 	hide := false
 	if config != nil {
 		bufSize = config.BufSize
-		voiceDefault = config.DefaultAreaVoiceAllowed
 		hide = config.HidePlayerCounts
 	}
-	root := area.NewAreaWithVoiceDefault(area.AreaData{
+	root := area.NewArea(area.AreaData{
 		Name:          name,
 		Bg:            bg,
 		Allow_cms:     true,
 		Allow_iniswap: cur.IniswapAllowed(),
 		Force_noint:   cur.NoInterrupt(),
-	}, len(getCharacters()), bufSize, area.EviCMs, voiceDefault)
+	}, len(getCharacters()), bufSize, area.EviCMs)
 	if doc != "" {
 		root.SetDoc(doc)
 	}
@@ -889,18 +887,16 @@ func createHubSubArea(h *Hub, name string) (*area.Area, string) {
 		return nil, "This hub has no root area."
 	}
 	bufSize := 0
-	voiceDefault := true
 	if config != nil {
 		bufSize = config.BufSize
-		voiceDefault = config.DefaultAreaVoiceAllowed
 	}
-	a := area.NewAreaWithVoiceDefault(area.AreaData{
+	a := area.NewArea(area.AreaData{
 		Name:          name,
 		Bg:            root.Background(),
 		Allow_cms:     true,
 		Allow_iniswap: root.IniswapAllowed(),
 		Force_noint:   root.NoInterrupt(),
-	}, len(getCharacters()), bufSize, area.EviCMs, voiceDefault)
+	}, len(getCharacters()), bufSize, area.EviCMs)
 	h.mu.Lock()
 	h.areas = append(h.areas, a)
 	h.mu.Unlock()

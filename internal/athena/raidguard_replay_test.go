@@ -283,7 +283,7 @@ func applyEvent(ir *ipidReplay, ev recvEvent) {
 		raidGuardCorrelate(ir.rs, ir.ipid, ms.Message, ev.ts)
 
 	default:
-		// askchaa's siblings (ID, HI, CH, VS_JOIN, MC, ...) carry no signal
+		// askchaa's siblings (ID, HI, CH, MC, ...) carry no signal
 		// this engine models; ignored, same as the production hot path
 		// ignores them for raid-guard purposes.
 	}

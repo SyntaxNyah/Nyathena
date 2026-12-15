@@ -170,7 +170,6 @@ func pktId(client *Client, p *aolib.Packet) {
 	if config.AssetURL != "" {
 		client.Send(&aolib.ASS{AssetUrl: config.AssetURL})
 	}
-	sendVoiceCaps(client)
 }
 
 // serverFeatures returns the server→client FL feature list. arup is positional
@@ -318,13 +317,6 @@ func pktReqDone(client *Client, _ *aolib.Packet) {
 	// images to load against an unrendered viewport, leaving desks invisible
 	// on WebAO even when deskmod indicated they should be shown.
 	client.Send(&aolib.BN{Background: lobby.Background()})
-	// Re-emit VS_CAPS at the end of the join handshake.  pktId already sends
-	// it once during the early ID phase, but some clients (notably webAO,
-	// which builds its voice subsystem after SI/SC/SM/DONE) ignore packets
-	// that arrive before that subsystem exists.  Sending it again here, after
-	// DONE and after the client's UID is assigned, guarantees the voice panel
-	// can render whether or not the client also caught the early copy.
-	sendVoiceCaps(client)
 	// A join changes the player count, but not the CM/status/lock state. Send
 	// the current values to the new client only; every existing client already
 	// has them, and broadcasting all three on every join was three full client

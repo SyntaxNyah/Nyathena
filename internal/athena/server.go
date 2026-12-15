@@ -502,7 +502,7 @@ func NewServer(conf *settings.Config) (*Server, error) {
 			logger.LogWarningf("Area %v has an invalid or undefined background, defaulting to 'default'.", a.Name)
 			a.Bg = "default"
 		}
-		s.areas = append(s.areas, area.NewAreaWithVoiceDefault(a, len(s.characters), conf.BufSize, evi_mode, conf.DefaultAreaVoiceAllowed))
+		s.areas = append(s.areas, area.NewArea(a, len(s.characters), conf.BufSize, evi_mode))
 	}
 	s.areaNames = areaNameBuilder.String()
 
@@ -597,12 +597,6 @@ func NewServer(conf *settings.Config) (*Server, error) {
 	// so that pktReqAM performs a single write with no allocations. Rebuilt by
 	// /reload when music.txt changes.
 	setSMPacket(buildSMPacket(s.areaNames, s.music))
-
-	// Dump the decoded [Voice] config so operators can confirm at a glance
-	// whether the section was loaded.  If voice_allowed appears off here even
-	// though config.toml has enable_voice = true, the section name or struct
-	// tags are mismatched and VS_CAPS will go out as "voice disabled".
-	LogVoiceConfig()
 
 	initCommands()
 	validateCommands()

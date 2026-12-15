@@ -163,7 +163,6 @@ type Area struct {
 	icWarpExemptUID     int                // UID exempt from global icwarp (-1 = none)
 	icMessages          map[string][]icMsg // per-IPID IC message history for icwarp
 	logSilenced         bool               // whether area-log writing and modcall forwarding are suppressed
-	voiceAllowed        bool               // runtime toggle: whether voice chat is permitted in this area
 	musicFrozen         bool               // hard music lock: no one (including CMs/DJs/mods) can change music
 	nameHeldByCM        bool               // whether the current runtime name (/area rename) was set while the area had a CM
 }
@@ -193,7 +192,7 @@ type AreaData struct {
 	Doki_area        bool  `toml:"doki_area"`
 	// Antipunish, when true, shields every player currently in this area from
 	// moderator-issued punishment-system effects: mods, shadow mods, and
-	// admins cannot apply text effects, dere archetypes, protocol/voice curses,
+	// admins cannot apply text effects, dere archetypes, protocol curses,
 	// traps, /stack, /charcurse, or any other punishment-system command to a
 	// player standing here. Real moderation enforcement — /ban, /mute, /kick —
 	// is unaffected.
@@ -202,11 +201,6 @@ type AreaData struct {
 	// default, preserving upstream behaviour), an explicit false in areas.toml
 	// disables the WT/CE judge buttons so they can't be spammed in that area.
 	Judge_allowed *bool `toml:"judge"`
-	// Voice_allowed is tri-state: nil means "inherit the server default", an
-	// explicit true/false in areas.toml overrides it.  This lets operators
-	// keep voice off by default for a quiet RP area even when the server has
-	// voice globally enabled.
-	Voice_allowed *bool `toml:"voice_allowed"`
 }
 
 type defaults struct {
@@ -233,20 +227,8 @@ type defaults struct {
 	punishment_area   bool
 }
 
-// NewArea returns a new area.  Voice defaults to allowed; use
-// NewAreaWithVoiceDefault to override the default for operators who want
-// voice disabled unless explicitly enabled per-area.
+// NewArea returns a new area.
 func NewArea(data AreaData, charlen int, bufsize int, evi_mode EvidenceMode) *Area {
-	return NewAreaWithVoiceDefault(data, charlen, bufsize, evi_mode, true)
-}
-
-// NewAreaWithVoiceDefault returns a new area, resolving voice_allowed against
-// the supplied server-level default when the TOML field is absent (nil).
-func NewAreaWithVoiceDefault(data AreaData, charlen int, bufsize int, evi_mode EvidenceMode, serverDefaultVoiceAllowed bool) *Area {
-	voiceAllowed := serverDefaultVoiceAllowed
-	if data.Voice_allowed != nil {
-		voiceAllowed = *data.Voice_allowed
-	}
 	// Judge buttons default to enabled; only an explicit `judge = false` in
 	// areas.toml turns them off for the area.
 	judgeAllowed := true
@@ -309,7 +291,6 @@ func NewAreaWithVoiceDefault(data AreaData, charlen int, bufsize int, evi_mode E
 		mirrorArea:          data.Mirror_area,
 		punishmentArea:      data.Punishment_area,
 		icWarpExemptUID:     -1,
-		voiceAllowed:        voiceAllowed,
 	}
 }
 
@@ -946,24 +927,6 @@ func (a *Area) Reset() {
 	a.spectateInvited = make(map[int]struct{})
 	a.motd = ""
 	a.motdHeldByCM = false
-	a.mu.Unlock()
-}
-
-// VoiceAllowed returns whether voice chat is currently permitted in this area.
-// Separate from the server-level enable_voice toggle: even when voice is
-// globally enabled, an area can opt out.
-func (a *Area) VoiceAllowed() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.voiceAllowed
-}
-
-// SetVoiceAllowed updates the runtime voice permission for this area.  Callers
-// are responsible for ejecting any currently-joined voice peers when toggling
-// this to false.
-func (a *Area) SetVoiceAllowed(b bool) {
-	a.mu.Lock()
-	a.voiceAllowed = b
 	a.mu.Unlock()
 }
 

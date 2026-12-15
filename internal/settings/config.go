@@ -37,7 +37,6 @@ type Config struct {
 	LogConfig     `toml:"Logging"`
 	MSConfig      `toml:"MasterServer"`
 	DiscordConfig `toml:"Discord"`
-	VoiceConfig   `toml:"Voice"`
 	MudaeConfig   `toml:"Mudae"`
 	HubConfig     `toml:"Hubs"`
 }
@@ -416,23 +415,6 @@ type MudaeConfig struct {
 	AuctionSweepSeconds int `toml:"auction_sweep_seconds"`
 }
 
-// VoiceConfig controls the optional server-relayed voice-chat feature.
-// Every audio frame travels client → Athena → other clients in the same
-// area; no peer-to-peer path exists, so peers never learn each other's
-// IPs.  Disabled by default.
-type VoiceConfig struct {
-	EnableVoice             bool `toml:"enable_voice"`
-	PTTOnly                 bool `toml:"ptt_only"`
-	MaxPeersPerArea         int  `toml:"max_peers_per_area"`
-	MaxFrameBytes           int  `toml:"max_frame_bytes"`
-	DefaultAreaVoiceAllowed bool `toml:"default_area_voice_allowed"`
-	JoinRateLimit           int  `toml:"join_rate_limit"`
-	JoinRateLimitWindow     int  `toml:"join_rate_limit_window"`
-	FrameRateLimit          int  `toml:"frame_rate_limit"`
-	FrameRateLimitWindow    int  `toml:"frame_rate_limit_window"`
-	NewIPIDVoiceCooldown    int  `toml:"new_ipid_voice_cooldown"`
-}
-
 // Mudae default values. These are intentionally data-only so the settings
 // package has no dependency on the athena package.
 var (
@@ -694,18 +676,6 @@ func DefaultConfig() *Config {
 			BotToken:  "",
 			GuildID:   "",
 			ModRoleID: "",
-		},
-		VoiceConfig{
-			EnableVoice:             false,
-			PTTOnly:                 true,
-			MaxPeersPerArea:         6,
-			MaxFrameBytes:           4000,
-			DefaultAreaVoiceAllowed: true,
-			JoinRateLimit:           3,
-			JoinRateLimitWindow:     10,
-			FrameRateLimit:          60,
-			FrameRateLimitWindow:    1,
-			NewIPIDVoiceCooldown:    30,
 		},
 		DefaultMudaeConfig(),
 		HubConfig{

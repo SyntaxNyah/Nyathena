@@ -120,11 +120,6 @@ var punishmentHelpGroups = []punishmentSubcategory{
 		cmds: []string{"sfxcurse", "unsfx"},
 	},
 	{
-		emoji: "🎙", title: "Voice effects", icon: "gag",
-		desc: "Sabotage a player's server-relayed voice-chat audio — drop, gate, or stutter their Opus frames. Needs enable_voice. Supports 'global'.",
-		cmds: []string{"voicemute", "voicestatic", "voicegarble", "voicecutout", "voicestutter"},
-	},
-	{
 		emoji: "💥", title: "Stacking / chaos", icon: "folder",
 		desc: "Combine multiple effects on a single target. /stack, /lovebomb, and /randompunishall support 'global'.",
 		cmds: []string{"stack", "torment", "lovebomb", "degrade",
@@ -155,7 +150,7 @@ var punishmentHelpGroups = []punishmentSubcategory{
 // renderPunishmentHelp produces the grouped /help punishment output.
 // Filters by the caller's permission so mods see staff-only entries while
 // regular players see only the self-applied ones (e.g. /maso, /megamaso).
-func renderPunishmentHelp(client *Client, casinoEnabled, accountsEnabled, voiceEnabled bool) string {
+func renderPunishmentHelp(client *Client, casinoEnabled, accountsEnabled bool) string {
 	// Build a fast lookup of commands available to this client.
 	available := make(map[string]Command, len(Commands))
 	for name, cmd := range Commands {
@@ -166,9 +161,6 @@ func renderPunishmentHelp(client *Client, casinoEnabled, accountsEnabled, voiceE
 			continue
 		}
 		if cmd.accountCmd && !accountsEnabled {
-			continue
-		}
-		if cmd.voiceCmd && !voiceEnabled {
 			continue
 		}
 		if !clientCanUseCommand(client, name, cmd) {

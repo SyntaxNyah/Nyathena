@@ -464,9 +464,6 @@ of writing, grouped for browsing:
 `hajidere`, `rindere`, `utsudere`, `darudere`, `butsudere`, `sdere`, `mdere`,
 `tsuyodere`, `omnidere`.
 
-**Voice** — `voicemute`, `voicestatic`, `voicegarble`, `voicecutout`,
-`voicestutter`.
-
 **Display / movement / misc** — `spotlight`, `hidedisplay`, `forcedisplay`,
 `shrink`, `grow`, `wide`, `teleport`, `forcecolor`, `nopreanim`, `forcepreanim`,
 `grounded`, `icwarp`, `roulette`, `torment`, `lovebomb`, `degrade`,

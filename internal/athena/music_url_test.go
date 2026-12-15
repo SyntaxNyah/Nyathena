@@ -20,12 +20,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MangosArentLiterature/Athena/internal/area"
 	aolib "github.com/AO-Underground/aolib/go/v2"
+	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/settings"
 )
 
-// captureConn (defined in voice_test.go) records everything the server writes
+// captureConn (defined in captureconn_test.go) records everything the server writes
 // to a client so these tests can assert on the exact MC/OOC bytes emitted.
 
 // TestIsMusicURL verifies the scheme-prefix classification that routes a

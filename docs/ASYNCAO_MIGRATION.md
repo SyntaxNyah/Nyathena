@@ -6,7 +6,7 @@ adoption, which is complete: Nyathena now depends on
 extensions via `RegisterCodec`.
 
 **Goal.** Replace AsyncAO's hand-rolled wire layer — `internal/protocol` plus the
-`switch p.Header` dispatcher in `internal/courtroom/session.go` / `voice.go` —
+`switch p.Header` dispatcher in `internal/courtroom/session.go` —
 with the canonical `github.com/AO-Underground/aolib/go/v2`, so AsyncAO (a WebSocket
 AO2 **client**) speaks the same FantaCode **and** JSON wire as Nyathena and
 LemmyAO, from one typed packet model instead of hand-parsed strings.
@@ -52,7 +52,7 @@ with `SetJSONMode`.
 
 > The dual-wire design is **schema-driven**: Fanta needs the schema's field
 > order, JSON needs its field names. A packet **not** in the spec therefore has
-> *no* Fanta positional form — only JSON (see §7).
+> *no* Fanta positional form — only JSON (see §6).
 
 ---
 
@@ -132,7 +132,7 @@ Dispatch runs off one registry — `c2sDecoders`/`s2cDecoders` (Fanta) and
 > still in `c2sDecoders` (so they *decode*), but their typed `Send*` methods are
 > missing. The proper fix is extending `cmd/aolib-gen` to emit the typed surface
 > (a library change) — do **not** call `aolib.Encode` directly, which bypasses
-> the session's wire-mode handling. This matters a lot to a client — see §8.
+> the session's wire-mode handling. This matters a lot to a client — see §7.
 
 ---
 
@@ -166,10 +166,9 @@ Also: `features.go` (`FeatureSet`, `FeatureEffects`, `FeatureCustomObjections`,
 `FeaturePrezoom`, `FeatureAuthPacket`, …), `pairing.go`, `demoms.go`, `conn.go`,
 `dialerror.go`.
 
-### `internal/courtroom/session.go` + `voice.go`
+### `internal/courtroom/session.go`
 `HandlePacket(p protocol.Packet) []Event` is a ~700-line `switch p.Header`
 handling incoming S2C; outgoing goes through `s.reply(protocol.NewPacket("…", …))`.
-`voice.go` owns the `VS_*` state machine (comma-separated `VS_PEERS`, see §6).
 
 ---
 
@@ -186,9 +185,7 @@ registries in `registry_gen.go` enumerate them exactly:
   `ID`, `JD`, `KB`, `KK`, `LE`, `MC`, `MS`, `PN`, `PR`, `PU`, `PV`, `RMC`, `RT`,
   `SC`, `SI`, `SM`, `SP`, `TI`, `ZZ`.
 
-Note `ASS`, `AUTH`, `CharsCheck`, `CHECK`, `decryptor` **are** canonical. The
-whole voice family (`VS_*`) was **removed** from the spec (commit `aa8d0fb`) and
-is now non-canonical (see the table below).
+Note `ASS`, `AUTH`, `CharsCheck`, `CHECK`, `decryptor` **are** canonical.
 
 **AsyncAO headers that are NOT canonical** (handled today but absent from
 `spec/` — must be kept as local shims or promoted into the spec):
@@ -200,7 +197,6 @@ is now non-canonical (see the table below).
 | `SETCASE` | c2s | case-role subscription prefs | `session.go` `SetCasingPrefs` |
 | `MU` / `UM` | s2c | mute / unmute a character | `session.go` |
 | `checkconnection` | s2c | keepalive compat (no live server sends it) | `session.go` |
-| `VS_*` (voice) | both | voice chat — `VS_CAPS`/`VS_PEERS`/`VS_JOIN`/`VS_LEAVE`/`VS_SPEAK`/`VS_AUDIO`/`VS_FRAME` | `voice.go` |
 
 (`TT`, the cross-examination title, is the canonical *example* of a nonstandard
 packet in aolib's README but AsyncAO does not currently use it.)
@@ -229,37 +225,18 @@ into `On*` registrations, and wrong-direction sends become compile errors.
 
 ---
 
-## 6. Voice chat (`VS_*`) is non-canonical
-
-Voice chat is **not** part of the canonical protocol — commit `aa8d0fb` removed
-the whole `VS_*` family (`VS_AUDIO`, `VS_CAPS`, `VS_FRAME`, `VS_JOIN`,
-`VS_LEAVE`, `VS_PEERS`, `VS_SPEAK`) from the spec and both libs. So there is no
-canonical `VS_PEERS` codec to get wrong: each server that speaks voice owns its
-own `VS_*` packets as an extension.
-
-Nyathena keeps voice as a server extension: the `VS_*` types live in
-`internal/athena/voice_packets.go`, registered both-wire via
-`packet.RegisterCodec` (`voice_codecs.go`). `VS_PEERS` is comma-separated
-(`VS_PEERS#1,2,3#%`) — matching what AsyncAO/LemmyAO actually parse — and an
-empty roster frames as `VS_PEERS#%`.
-
-AsyncAO should treat `VS_*` exactly like `TT`/`SETCASE`/`CASEA`: a non-canonical
-header it registers as a codec (or parses locally) rather than expecting it from
-`aolib-go`.
----
-
-## 7. Non-canonical packets: how to keep speaking them
+## 6. Non-canonical packets: how to keep speaking them
 
 aolib-go only models the canonical protocol. For the §4 non-canonical set
-(`SD`, `CASEA`, `SETCASE`, `MU`/`UM`, `checkconnection`, `VS_*` voice):
+(`SD`, `CASEA`, `SETCASE`, `MU`/`UM`, `checkconnection`):
 
 1. **`RegisterCodec` — both-wire (the canonical extension point).** Register a
    `Codec` for the header with all four functions (Fanta encode/decode + JSON
    encode/decode). The session then ships and receives it via
    `SendCustom`/`OnCustom` in **whichever wire mode is active** — a custom packet
    now always has a Fanta form, not JSON alone. This is exactly how Nyathena
-   registers `TT`/`SETCASE`/`CASEA`/`VS_*` (`internal/athena/codecs.go` +
-   `voice_codecs.go`, `internal/athena/register.go`).
+   registers `TT`/`SETCASE`/`CASEA` (`internal/athena/codecs.go`,
+   `internal/athena/register.go`).
 
 2. **Promote into `spec/`** — the "true schema" route. Add the schema (with
    `x-fanta-codec` where the field shape is non-generic), regenerate, and the
@@ -270,12 +247,12 @@ aolib-go only models the canonical protocol. For the §4 non-canonical set
    want a full codec; but `RegisterCodec` is preferred because one registration
    yields both wires.
 
-Recommend: (1) for server-specific extensions (`TT`/`SETCASE`/`CASEA`/`VS_*`/`SD`/
+Recommend: (1) for server-specific extensions (`TT`/`SETCASE`/`CASEA`/`SD`/
 `MU`/`UM`), (2) once a header is confirmed shared.
 
 ---
 
-## 8. Phased roadmap
+## 7. Phased roadmap
 
 Each phase compiles and passes `go test ./...` before the next.
 
@@ -293,9 +270,7 @@ use `aolib.Encode(typed, WireFanta)` + `conn.Write` — or first extend
 `server.Receive(raw)`; replace the `switch` arms with `On*` handlers
 (`OnID`, `OnFL`, `OnMC`, `OnMS`, `OnBB`, …). Map `SessionConfig` hooks to the
 existing event/debug lanes (`OnDecodeError` → `EventDebug`, `OnUnhandled` →
-the current default arm). Voice: `VS_*` is non-canonical, so register it as
-both-wire codecs (`RegisterCodec`) and route `SendCustom`/`OnCustom`, not the
-canonical `On*` registry.
+the current default arm).
 
 **Phase 3 — MS.** Incoming: use `aolib.ParseMSToClient` then convert to the
 existing `ChatMessage` (or adopt `MSToClient` directly). Outgoing: keep the
@@ -303,7 +278,7 @@ current `OutgoingMS` builder (its Nyathena/LemmyAO quirks are not in aolib-go);
 if it emits via `Encode`, stop hand-escaping.
 
 **Phase 4 — Non-canonical + JSON.** Move `SD`/`CASEA`/`SETCASE`/`MU`/`UM` to
-`RegisterCodec` + `SendCustom`/`OnCustom` (both-wire) or local Fanta shims per §7. Optionally adopt
+`RegisterCodec` + `SendCustom`/`OnCustom` (both-wire) or local Fanta shims per §6. Optionally adopt
 `SetJSONMode(true)` if Nyathena offers JSON.
 
 **Phase 5 — Delete `internal/protocol`.** Once no caller remains, remove the
@@ -313,7 +288,7 @@ connect-and-chat smoke test against Nyathena.
 
 ---
 
-## 9. Gotchas / pitfalls
+## 8. Gotchas / pitfalls
 
 - **Don't double-escape.** `aolib.Encode` already escapes via `Args()`; the raw
   `aolib.Packet.String()` does **not**. Mixing them corrupts text with `#`/`%`/`$`/`&`.
@@ -334,20 +309,19 @@ connect-and-chat smoke test against Nyathena.
 
 ---
 
-## 10. Verification / acceptance
+## 9. Verification / acceptance
 
 1. `cd go && go test ./...` (codegen determinism + conformance vectors).
 2. `cd AsyncAO && go build ./... && go test ./...`.
 3. Wire round-trip: AsyncAO-encoded frames decode in Nyathena (aolib-go)
-   and back, for `HI/ID/PN/SI/SC/CharsCheck/SM/FL/DONE/CT/MS/MC/…` (plus the
-   Nyathena `VS_*` voice extension, which is non-canonical).
+   and back, for `HI/ID/PN/SI/SC/CharsCheck/SM/FL/DONE/CT/MS/MC/…`.
 4. Live smoke test: connect to a local Nyathena, complete the handshake, send an
-   IC line, join voice, confirm `VS_PEERS` carries every peer (comma form).
+   IC line.
 5. Confirm the §4 non-canonical set still works against Nyathena.
 
 ---
 
-## 11. File map
+## 10. File map
 
 | Concern | File |
 |---|---|
@@ -355,7 +329,7 @@ connect-and-chat smoke test against Nyathena.
 | Go codegen | `aolib\go\cmd\aolib-gen\main.go` |
 | Generated packets | `aolib\go\{packets_gen,registry_gen,session_client,session_server,types_gen,enums_gen}.go` |
 | Wire codec / framing | `aolib\go\{codec,fanta,aopacket,session,outgoing}.go` |
-| AsyncAO today | `AsyncAO\internal\protocol\{packet,ms,features,pairing,conn}.go`; `AsyncAO\internal\courtroom\{session,voice}.go` |
+| AsyncAO today | `AsyncAO\internal\protocol\{packet,ms,features,pairing,conn}.go`; `AsyncAO\internal\courtroom\session.go` |
 | Nyathena precedent | `Nyathena\internal\packet` (strict) + `Nyathena\internal\athena` (extensions) |
 
 

@@ -466,22 +466,6 @@ External URLs must be on a whitelisted CDN (see `config/cdns.txt`).
 
 ---
 
-## Voice Chat Punishments (5)
-
-Sabotage a player's server-relayed voice-chat audio. Requires `enable_voice = true` and `MUTE` permission. All support `-d`, `-r`, `-h`, comma-separated UIDs, `global`, `/stack`, and `/unpunish`.
-
-| Command | Effect |
-|---------|--------|
-| `/voicemute` | Drops every frame — silent to the room |
-| `/voicestatic` | Drops ~60% of frames — choppy, breaking up |
-| `/voicegarble` | Drops ~88% of frames — barely intelligible |
-| `/voicecutout` | Gates frames on ~650ms on/off cycle — walkie-talkie |
-| `/voicestutter` | Randomly replays stale frames — glitchy stutter |
-
-These manipulate frame *flow* only (no Opus decode), so they're CGO-free.
-
----
-
 ## Stacking / Chaos (11)
 
 | Command | Description |

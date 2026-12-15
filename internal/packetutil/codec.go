@@ -26,7 +26,7 @@ var customCodecs = map[string]Codec{}
 // Register installs a both-wire codec for a custom header in aolib (typed, for
 // the session's inbound decode + OnCustom dispatch) and in packetutil's table
 // (type-erased, for the outbound encode path). T is the inbound payload type the
-// codec's Decode* functions return; for bidirectional headers (MS, VS_JOIN/…) the
+// codec's Decode* functions return; for bidirectional headers (MS, TT) the
 // outbound direction uses a different payload, which packetutil's own Encode
 // handles, so the aolib-registered Encode closures are simply unused.
 func Register[T any](header string, c Codec) {
