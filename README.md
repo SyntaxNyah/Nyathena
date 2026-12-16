@@ -154,10 +154,11 @@ the server; a GM can keep a copy of their layout locally with `/hub save`.
 Expansion is server-side only, so it works on desktop AO2 2.8+ and WebAO with no
 client changes: once a hub has more than one room, the area list shows a single
 `🌍[H…]` entry; clicking it swaps that client's `FA` list to the hub's rooms
-(with a back entry) and disables the `arup` feature while it is open. Clicking a
-room moves you there. Players standing inside the hub always see its rooms
-listed flat. The `FM` packet is used to replace/extend each member's music list
-(see `/hub music replace`), and `FL` is re-sent to keep `arup` index alignment.
+(with a back entry). Clicking a room moves you there. Players standing inside
+the hub always see its rooms listed flat. The `FM` packet is used to
+replace/extend each member's music list (see `/hub music replace`). The area
+list columns stay live in every view: the server sends `FA` followed
+immediately by the matching ARUP columns.
 
 **GM controls** (all under the dedicated `/help hubs` category; `/help gm`
 prints the GM-controller guide):

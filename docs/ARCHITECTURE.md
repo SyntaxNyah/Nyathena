@@ -114,12 +114,18 @@ captcha restrictions the normal OOC path uses.
 | `2` | case manager per area |
 | `3` | lock state per area |
 
-A join or leave changes only the player count. The server now:
+A join or leave changes only the player count. ARUP is positional over the
+client's FA list (and clients clear the columns on every FA), so the server:
 
-- serializes each ARUP once per wire format (`broadcastToAllOnce`);
+- derives each client's FA list and its four ARUP columns from the same area
+  view (`internal/athena/areaview.go`) and sends `FA` followed immediately by
+  the four ARUP columns as one contiguous batch (`sendPrebuiltBatch`);
+- serializes each view's packets once per wire format (`newPrebuilt`), so
+  clients sharing a view receive the same bytes;
 - sends CM/status/lock to the joining client only;
 - coalesces player-count ARUPs on a 200 ms ticker, so a mass kick or join wave
-  produces a handful of updates instead of one full broadcast per event.
+  produces a handful of updates instead of one full broadcast per event; the
+  broadcast is still built per recipient view.
 
 The roster sync now builds one snapshot: FantaCode clients receive concatenated
 `PR`/`PU` frames in one queue entry, while JSON/WebSocket clients receive one

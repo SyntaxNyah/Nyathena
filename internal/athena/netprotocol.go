@@ -165,18 +165,18 @@ func pktId(client *Client, p *aolib.Packet) {
 		MaxPlayers:        config.MaxPlayers,
 		ServerDescription: GetServerDesc(),
 	})
-	sendFeatureList(client, hubArupAllowed())
+	sendFeatureList(client)
 
 	if config.AssetURL != "" {
 		client.Send(&aolib.ASS{AssetUrl: config.AssetURL})
 	}
 }
 
-// serverFeatures returns the server→client FL feature list. arup is positional
-// over the global area list, so it is withheld whenever an expanded hub makes a
-// client's own FA list diverge from that order (see hubArupAllowed).
-func serverFeatures(withArup bool) []string {
-	features := []string{
+// serverFeatures returns the server→client FL feature list. arup is always
+// advertised: the server builds the ARUP columns from each client's own FA
+// view (see areaview.go), so hub area lists stay aligned too.
+func serverFeatures() []string {
+	return []string{
 		"noencryption", "yellowtext", "prezoom", "flipping", "customobjections",
 		"fastloading", "deskmod", "evidence", "cccc_ic_support", "casing_alerts",
 		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
@@ -186,16 +186,13 @@ func serverFeatures(withArup bool) []string {
 		"command_packets",
 		// Looks and text effects of IC messages (MEX).
 		"message_extras",
+		"arup",
 	}
-	if withArup {
-		features = append(features, "arup")
-	}
-	return features
 }
 
 // sendFeatureList sends one client the server's FL capability list.
-func sendFeatureList(c *Client, withArup bool) {
-	c.Send(&aolib.FL{Features: serverFeatures(withArup)})
+func sendFeatureList(c *Client) {
+	c.Send(&aolib.FL{Features: serverFeatures()})
 }
 
 // Handles FL#... (client→server capability advertisement). The client sends its

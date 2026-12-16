@@ -70,6 +70,45 @@ func (client *Client) sendPrebuilt(buf []byte) {
 	client.enqueue(buf)
 }
 
+// sendPrebuiltBatch queues several prebuilt packets to one client in the given
+// order. FantaCode recipients get the frames concatenated into one queue entry
+// (one contiguous wire write); JSON recipients need one JSON value per
+// WebSocket message, so each frame is queued separately under the client's
+// batch mutex so concurrent batches cannot interleave between an FA and the
+// ARUP columns that belong to it.
+func (client *Client) sendPrebuiltBatch(pbs []*prebuiltPacket) {
+	if len(pbs) == 0 || client.closed.Load() {
+		return
+	}
+	if !client.jsonMode.Load() {
+		var batch []byte
+		for _, pb := range pbs {
+			if pb == nil {
+				continue
+			}
+			batch = append(batch, pb.forClient(client)...)
+		}
+		client.sendPrebuilt(batch)
+		return
+	}
+	client.sendBatchMu.Lock()
+	defer client.sendBatchMu.Unlock()
+	for _, pb := range pbs {
+		if pb == nil {
+			continue
+		}
+		client.sendPrebuilt(pb.forClient(client))
+	}
+}
+
+// sendTo queues one prebuilt packet using the client's wire format.
+func (pb *prebuiltPacket) sendTo(client *Client) {
+	if pb == nil || client == nil {
+		return
+	}
+	client.sendPrebuilt(pb.forClient(client))
+}
+
 // prebuiltPacket lazily serializes one outgoing packet into each wire format,
 // at most once per format per broadcast, and hands out the shared buffer.
 type prebuiltPacket struct {

@@ -1609,8 +1609,8 @@ hub_gm_grace_seconds = 600
 hub_gm_leave_grace_seconds = 60
 
 # Default for new hubs: hide player counts in the hub's areas from the area
-# list. Toggle per hub with /hub hide on|off. (ARUP is positional over the
-# global area list, so a hidden count is sent as 0 to every viewer.)
+# list. Toggle per hub with /hub hide on|off. (A hidden count is sent as 0 to
+# every viewer.)
 # Default: false
 hub_hide_player_counts = false
 
@@ -1622,9 +1622,9 @@ hub_allow_lobby_claim = false
 # When a hub has more than one room, collapse it into a single expandable
 # entry in the area list instead of listing every room flat. Clicking the
 # entry shows that hub's rooms; clicking a room moves you there. Rooms are
-# always listed flat for players already inside the hub. While any expanded
-# hub exists the arup feature is temporarily disabled for every client (AO2
-# area lists and arup arrays must stay index-aligned).
+# always listed flat for players already inside the hub. The area-list columns
+# stay available in every view: the server builds each client's ARUP columns
+# from the same FA list it sent them.
 # Default: true
 hub_show_expand_in_area_list = true
 

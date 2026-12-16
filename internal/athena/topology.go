@@ -61,7 +61,7 @@ func buildTopology() *Topology {
 	}
 
 	hubs := hubListSnapshot()
-	t.View = orderedAreaView(hubs, nil)
+	t.View = buildAreaView(areaList(), hubs, areaViewKey{}).names
 	for _, h := range hubs {
 		if h == nil {
 			continue

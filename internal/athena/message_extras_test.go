@@ -68,7 +68,7 @@ func wantExtras(t *testing.T, conn *capturingConn, want ...string) {
 }
 
 func TestExtrasGoWithTheNextMessage(t *testing.T) {
-	if !slices.Contains(serverFeatures(false), "message_extras") {
+	if !slices.Contains(serverFeatures(), "message_extras") {
 		t.Fatal("message_extras is not announced")
 	}
 	anna, bob, annaConn, bobConn := extrasWorld(t)

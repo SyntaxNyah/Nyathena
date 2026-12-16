@@ -585,6 +585,11 @@ type Client struct {
 	done          chan struct{}
 	closeDoneOnce sync.Once
 	closed        atomic.Bool
+	// sendBatchMu serializes multi-frame batches (FA followed by its ARUP
+	// columns) for JSON clients so concurrent batches cannot interleave
+	// between frames. FantaCode batches are a single queue entry and need no
+	// lock.
+	sendBatchMu sync.Mutex
 	// isWebSocket distinguishes a nhooyr WebSocket transport from plain TCP.
 	// A WebSocket write deadline closes the underlying connection outright, so
 	// a write error there must end the client instead of being ignored like a

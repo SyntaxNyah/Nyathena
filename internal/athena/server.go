@@ -1284,21 +1284,6 @@ func sendModIPIDsToClient(newClient *Client) {
 	})
 }
 
-// playerCountArupData returns the visible player count for every area. The
-// slice is rebuilt per ARUP because the counts change on join/leave/area move.
-func playerCountArupData() []string {
-	list := areaList()
-	counts := make([]string, 0, len(list))
-	for _, a := range list {
-		if h := hubForArea(a); h != nil && h.HideCounts() {
-			counts = append(counts, "0")
-			continue
-		}
-		counts = append(counts, strconv.Itoa(a.VisiblePlayerCount()))
-	}
-	return counts
-}
-
 // Player-count ARUPs are high-frequency and identical for every recipient.
 // Coalescing them on a short ticker means a mass kick or a join wave produces a
 // handful of updates instead of one full broadcast per event; the counts are
@@ -1328,64 +1313,33 @@ func playerArupFlusher() {
 	}
 }
 
-// sendPlayerArup sends a player ARUP to all connected clients.
+// sendPlayerArup sends the player-count ARUP column to every joined client,
+// built for each recipient's own FA view.
 func sendPlayerArup() {
-	broadcastToAllOnce(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypePlayerCount, UpdateData: playerCountArupData()})
+	broadcastARUPColumn(aolib.AreaUpdateTypePlayerCount)
 }
 
-// cmArupData builds the per-area case-manager display list.
-func cmArupData() []string {
-	list := areaList()
-	returnL := make([]string, 0, len(list))
-	for _, a := range list {
-		cmUIDs := a.CMs()
-		gmEntries := hubGMDisplays(a)
-		if len(cmUIDs) == 0 && len(gmEntries) == 0 {
-			returnL = append(returnL, "FREE")
-			continue
-		}
-		cms := make([]string, 0, len(cmUIDs)+len(gmEntries))
-		for _, u := range cmUIDs {
-			c, err := getClientByUid(u)
-			if err != nil {
-				continue
-			}
-			cms = append(cms, fmt.Sprintf("%v (%v)", c.CurrentCharacter(), u))
-		}
-		cms = append(cms, gmEntries...)
-		returnL = append(returnL, strings.Join(cms, ", "))
-	}
-	return returnL
-}
-
-// sendCMArup sends a CM ARUP to all connected clients.
+// sendCMArup sends the case-manager ARUP column to every joined client, built
+// for each recipient's own FA view.
 func sendCMArup() {
-	broadcastToAllOnce(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeCaseManager, UpdateData: cmArupData()})
+	broadcastARUPColumn(aolib.AreaUpdateTypeCaseManager)
 }
 
-// sendCMArupTo sends the current CM list to one client.
+// sendCMArupTo sends the current CM column to one client for their view.
 func sendCMArupTo(client *Client) {
-	client.Send(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeCaseManager, UpdateData: cmArupData()})
+	sendARUPColumnTo(client, aolib.AreaUpdateTypeCaseManager)
 }
 
-// statusArupData builds the per-area status list.
-func statusArupData() []string {
-	list := areaList()
-	statuses := make([]string, 0, len(list))
-	for _, a := range list {
-		statuses = append(statuses, a.Status().String())
-	}
-	return statuses
-}
-
-// sendStatusArup sends a status ARUP to all connected clients.
+// sendStatusArup sends the status ARUP column to every joined client, built
+// for each recipient's own FA view.
 func sendStatusArup() {
-	broadcastToAllOnce(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeStatus, UpdateData: statusArupData()})
+	broadcastARUPColumn(aolib.AreaUpdateTypeStatus)
 }
 
-// sendStatusArupTo sends the current status list to one client.
+// sendStatusArupTo sends the current status column to one client for their
+// view.
 func sendStatusArupTo(client *Client) {
-	client.Send(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeStatus, UpdateData: statusArupData()})
+	sendARUPColumnTo(client, aolib.AreaUpdateTypeStatus)
 }
 
 // areaLockDisplay returns the lock state to advertise for an area in the lock
@@ -1416,24 +1370,15 @@ func areaLockDisplay(a *area.Area) area.Lock {
 	return area.LockFree
 }
 
-// lockArupData builds the per-area lock display list.
-func lockArupData() []string {
-	list := areaList()
-	locks := make([]string, 0, len(list))
-	for _, a := range list {
-		locks = append(locks, areaLockDisplay(a).String())
-	}
-	return locks
-}
-
-// sendLockArup sends a lock ARUP to all connected clients.
+// sendLockArup sends the lock ARUP column to every joined client, built for
+// each recipient's own FA view.
 func sendLockArup() {
-	broadcastToAllOnce(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeLocked, UpdateData: lockArupData()})
+	broadcastARUPColumn(aolib.AreaUpdateTypeLocked)
 }
 
-// sendLockArupTo sends the current lock list to one client.
+// sendLockArupTo sends the current lock column to one client for their view.
 func sendLockArupTo(client *Client) {
-	client.Send(&aolib.ARUP{UpdateType: aolib.AreaUpdateTypeLocked, UpdateData: lockArupData()})
+	sendARUPColumnTo(client, aolib.AreaUpdateTypeLocked)
 }
 
 // getRole returns the role with the corresponding name, or an error if the role does not exist.

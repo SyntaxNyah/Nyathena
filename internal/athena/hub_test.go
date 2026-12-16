@@ -102,14 +102,14 @@ func TestHubAreaAddMakesPunishmentFreeAndExpandable(t *testing.T) {
 	if !strings.Contains(gmConn.String(), "Added room") {
 		t.Fatalf("expected an add confirmation; got %q", gmConn.String())
 	}
-	view := strings.Join(orderedAreaView(hubListSnapshot(), nil), "\n")
+	view := strings.Join(buildAreaView(areaList(), hubListSnapshot(), areaViewKey{}).names, "\n")
 	if !strings.Contains(view, "🌍[H") {
 		t.Fatalf("expected a collapsed hub entry, got %q", view)
 	}
 	if strings.Contains(view, "RP Room") {
 		t.Fatalf("added room should be hidden behind the expander, got %q", view)
 	}
-	viewIn := strings.Join(orderedAreaView(hubListSnapshot(), h), "\n")
+	viewIn := strings.Join(buildAreaView(areaList(), hubListSnapshot(), areaViewKey{hubID: h.ID()}).names, "\n")
 	if !strings.Contains(viewIn, "RP Room") {
 		t.Fatalf("expanded view is missing the added room: %q", viewIn)
 	}
@@ -765,9 +765,15 @@ func TestHubBrowserSwapsAreaList(t *testing.T) {
 	if !strings.Contains(out, "FA#") || !strings.Contains(out, "Browser Room") {
 		t.Fatalf("browser list missing the room: %q", out)
 	}
-	if strings.Contains(out, "arup") {
-		t.Fatalf("browse view must not advertise arup: %q", out)
+	pkts := parseFantaPackets(out)
+	if idx := findFantaPacket(pkts, "FL"); idx != -1 {
+		t.Fatalf("browse view must not re-send FL: %v", pkts[idx].args)
 	}
+	faIdx := findFantaPacket(pkts, "FA")
+	if faIdx == -1 {
+		t.Fatalf("browser list has no FA packet: %q", out)
+	}
+	assertARUPColumnsFollowFA(t, pkts, faIdx)
 
 	if !gm.handleHubListClick(hubBackEntry) {
 		t.Fatal("back click was not consumed")

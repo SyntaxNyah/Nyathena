@@ -30,7 +30,7 @@ func TestCommandPacketToCT(t *testing.T) {
 func TestCMDRunsACommand(t *testing.T) {
 	initCommands()
 	cmlAllFeaturesConfig(t)
-	if !slices.Contains(serverFeatures(false), "command_packets") {
+	if !slices.Contains(serverFeatures(), "command_packets") {
 		t.Fatal("command_packets is not announced")
 	}
 	conn := &capturingConn{}

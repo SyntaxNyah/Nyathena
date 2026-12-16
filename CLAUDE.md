@@ -1362,26 +1362,28 @@ never take that lock:
 `areaIndexMap` under the store lock and falls back to a linear scan. Hub room
 add/remove/collapse are serialized by `areaTopologyMu` and
 `republishAreaTopologyLocked()` rebuilds `setAreaNames`, the SM packet blob,
-invalidates the SM JSON cache, broadcasts per-view `FA` lists and re-sends the
-player/CM/status/lock ARUPs.
+invalidates the SM JSON cache, and broadcasts per-view `FA` lists together with
+their ARUP columns.
 
 **Expansion without client changes.** AO2 has no tree widget; KFO fakes one by
 swapping `FA` and interpreting the click as an `MC` packet. Nyathena does the
 same in `pktAM` → `Client.handleHubListClick`:
 
 - A multi-room hub collapses to one `🌍[H<id>] …` entry in the area list
-  (`orderedAreaView`); added rooms are hidden from clients outside the hub.
-- Clicking the entry sets `hubBrowseHubID`, sends that client a temporary
-  `FA` list (`◀ Back to the area list` + real room names) and re-sends `FL`
-  without `arup`. Clicking a room falls through to the normal name-based area
-  change; clicking back restores the normal list.
-- Players inside a hub always see its rooms expanded. The collapsed list and each
-  expanded variant are serialized once per wire format via
+  (`buildAreaView`); added rooms are hidden from clients outside the hub.
+- Clicking the entry sets `hubBrowseHubID` and sends that client a temporary
+  `FA` list (`◀ Back to the area list` + real room names). Clicking a room
+  falls through to the normal name-based area change; clicking back restores
+  the normal list.
+- Players inside a hub always see its rooms expanded. Each distinct view's `FA`
+  and ARUP packets are serialized once per wire format via
   `newPrebuilt`/`sendPrebuilt`; browse lists are built per click.
-- ARUP is a positional array over the global area list. Whenever any multi-room
-  hub exists, `hubArupAllowed()` is false and every client's `FL` omits `arup`
-  (exactly KFO's `viewlist.remove("arup")`) so the columns cannot misalign. It is
-  re-enabled when no multi-room hub remains.
+- ARUP columns are positional over the client's FA list and the client clears
+  them on every `FA`, so `areaview.go` derives the FA names and all four ARUP
+  columns from the same view and sends `FA` + four ARUPs as one contiguous
+  batch. `FL` always advertises `arup`; there is no hub-time suppression.
+  Collapsed hub rows use the root's status/CM/lock and the summed player
+  count; the browse Back row uses neutral values (`-1`, blank, `FREE`, blank).
 
 **GM lifecycle.** `/gm` claims an unclaimed area (`createHub`), `/gm new [name]`
 creates a personal ephemeral root (`createPersonalHub`), and `/gm <uids>`/`/gm *`

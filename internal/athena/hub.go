@@ -1179,7 +1179,8 @@ func collapseHub(h *Hub, reason string) {
 
 // republishAreaTopologyLocked rebuilds everything derived from the area list
 // after a room was added or removed: the name string pktAM matches against, the
-// SM handshake cache, every client's FA list, and the four ARUP columns.
+// SM handshake cache, every client's FA list together with its ARUP columns
+// (sent by broadcastAreaLists), and each joined client's area ID.
 // Caller must hold areaTopologyMu.
 func republishAreaTopologyLocked() {
 	list := areaList()
@@ -1202,10 +1203,6 @@ func republishAreaTopologyLocked() {
 		}
 		c.Send(&aolib.PU{ID: c.Uid(), Type: aolib.PlayerDataTypeAreaID, Data: strconv.Itoa(getAreaIndex(c.Area()))})
 	})
-	sendPlayerArup()
-	sendCMArup()
-	sendStatusArup()
-	sendLockArup()
 }
 
 // hubExpandEntry is the single area-list entry that represents a multi-room hub.
@@ -1230,52 +1227,6 @@ func parseHubExpandEntry(s string) (int, bool) {
 	return id, true
 }
 
-// hubArupAllowed reports whether the arup feature may stay enabled. The ARUP
-// columns are positional arrays over the global area list; whenever an expanded
-// hub makes a client's FA list differ from that order/count, arup must be off.
-func hubArupAllowed() bool {
-	if !hubViewEnabled() {
-		return true
-	}
-	for _, h := range hubListSnapshot() {
-		if h.AreaCount() > 1 {
-			return false
-		}
-	}
-	return true
-}
-
-// orderedAreaView builds the area-list names for one client view. expand == nil
-// collapses every multi-room hub into its single expander entry; otherwise that
-// hub's rooms are listed in place of its entry.
-func orderedAreaView(hubs []*Hub, expand *Hub) []string {
-	multi := make(map[*Hub]bool, len(hubs))
-	for _, h := range hubs {
-		if h.AreaCount() > 1 {
-			multi[h] = true
-		}
-	}
-	emitted := make(map[*Hub]bool, len(hubs))
-	var out []string
-	for _, a := range areaList() {
-		h := hubForArea(a)
-		if h != nil && multi[h] {
-			if emitted[h] {
-				continue
-			}
-			emitted[h] = true
-			if h == expand {
-				out = append(out, h.AreaNames()...)
-			} else {
-				out = append(out, hubExpandEntry(h))
-			}
-			continue
-		}
-		out = append(out, a.Name())
-	}
-	return out
-}
-
 // allAreaNames returns every area name in server order.
 func allAreaNames() []string {
 	list := areaList()
@@ -1286,43 +1237,23 @@ func allAreaNames() []string {
 	return names
 }
 
-// sendAreaListToClient sends c the FA list for their current view. A client in
-// browse mode keeps the temporary room list until they leave it.
+// sendAreaListToClient sends c the FA list and ARUP columns for their current
+// view, as one contiguous batch so the columns always describe the FA list
+// just sent. A client in browse mode keeps the temporary room list until they
+// leave it.
 func sendAreaListToClient(c *Client) {
 	if c.Uid() == -1 || c.HubBrowseHubID() != 0 {
 		return
 	}
-	if !hubViewEnabled() {
-		c.Send(&aolib.FA{Areas: allAreaNames()})
-		return
-	}
-	hubs := hubListSnapshot()
-	var expand *Hub
-	if h := hubForArea(c.Area()); h != nil && h.AreaCount() > 1 {
-		expand = h
-	}
-	c.Send(&aolib.FA{Areas: orderedAreaView(hubs, expand)})
+	newAreaViewSet().sendFAAndARUP(c)
 }
 
 // broadcastAreaLists republishes every client's FA view after a topology
-// change. The collapsed list and each expanded variant are serialized once per
-// wire format, not once per recipient.
+// change. Each distinct view's FA packet and four ARUP columns are serialized
+// once per wire format, not once per recipient, and delivered as one batch per
+// client.
 func broadcastAreaLists() {
-	if !hubViewEnabled() {
-		broadcastToAllOnce(&aolib.FA{Areas: allAreaNames()})
-		broadcastFeatureLists()
-		broadcastTopology()
-		resendCMLToAll()
-		return
-	}
-	hubs := hubListSnapshot()
-	pbCollapsed := newPrebuilt(&aolib.FA{Areas: orderedAreaView(hubs, nil)})
-	expanded := make(map[*Hub]*prebuiltPacket, len(hubs))
-	for _, h := range hubs {
-		if h.AreaCount() > 1 {
-			expanded[h] = newPrebuilt(&aolib.FA{Areas: orderedAreaView(hubs, h)})
-		}
-	}
+	views := newAreaViewSet()
 	clients.ForEach(func(c *Client) {
 		if c.Uid() == -1 {
 			return
@@ -1330,37 +1261,18 @@ func broadcastAreaLists() {
 		if c.HubBrowseHubID() != 0 {
 			c.SetHubBrowseHubID(0)
 		}
-		pb := pbCollapsed
-		if h := hubForArea(c.Area()); h != nil {
-			if e := expanded[h]; e != nil {
-				pb = e
-			}
-		}
-		c.sendPrebuilt(pb.forClient(c))
+		views.sendFAAndARUP(c)
 	})
-	broadcastFeatureLists()
 	broadcastTopology()
 	// Hub membership drives GM status, so a topology change can add or remove
 	// hub-gated commands from a client's list.
 	resendCMLToAll()
 }
 
-// broadcastFeatureLists re-sends FL to everyone. With arup disabled whenever a
-// multi-room hub exists, this is one prebuilt packet for the whole server.
-func broadcastFeatureLists() {
-	pb := newPrebuilt(&aolib.FL{Features: serverFeatures(hubArupAllowed())})
-	clients.ForEach(func(c *Client) {
-		if c.Uid() != -1 {
-			c.sendPrebuilt(pb.forClient(c))
-		}
-	})
-}
-
 // sendHubRoomList shows c the temporary FA list of h's rooms, with a back entry
-// first.
+// first, followed by the ARUP columns for those rows.
 func sendHubRoomList(c *Client, h *Hub) {
-	names := append([]string{hubBackEntry}, h.AreaNames()...)
-	c.Send(&aolib.FA{Areas: names})
+	newAreaViewSet().sendFAAndARUPForKey(c, areaViewKey{hubID: h.ID(), browse: true})
 }
 
 // handleHubListClick interprets an MC "area" click as a hub-browser action. It
@@ -1373,7 +1285,6 @@ func (c *Client) handleHubListClick(clicked string) bool {
 	}
 	if clicked == hubBackEntry {
 		c.SetHubBrowseHubID(0)
-		sendFeatureList(c, hubArupAllowed())
 		sendAreaListToClient(c)
 		return true
 	}
@@ -1383,13 +1294,11 @@ func (c *Client) handleHubListClick(clicked string) bool {
 			return false
 		}
 		c.SetHubBrowseHubID(h.ID())
-		sendFeatureList(c, false)
 		sendHubRoomList(c, h)
 		return true
 	}
 	if c.HubBrowseHubID() != 0 {
 		c.SetHubBrowseHubID(0)
-		sendFeatureList(c, hubArupAllowed())
 		sendAreaListToClient(c)
 	}
 	return false
