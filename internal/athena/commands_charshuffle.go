@@ -35,6 +35,29 @@ func (c *Client) SetShuffledOrigCharID(id int) {
 	c.mu.Unlock()
 }
 
+// charShuffleEntry is one player touched by a shuffle: their client and the
+// character ID they held before it.
+type charShuffleEntry struct {
+	c       *Client
+	origCID int
+}
+
+// publishShuffledCharacters pushes the new character names for the shuffled
+// players (coalesced on the PU ticker) and refreshes the CM ARUP column once
+// when any of them is shown in it. The CM column renders CurrentCharacter(),
+// and these commands set character IDs directly instead of going through
+// ChangeCharacter, so the column would otherwise keep the pre-shuffle name.
+func publishShuffledCharacters(participants []charShuffleEntry) {
+	cmColumnChanged := false
+	for _, p := range participants {
+		requestPlayerData(p.c, aolib.PlayerDataTypeCharName, p.c.CurrentCharacter())
+		cmColumnChanged = cmColumnChanged || clientShownInCMColumn(p.c)
+	}
+	if cmColumnChanged {
+		sendCMArup()
+	}
+}
+
 // cmdCharShuffle randomly permutes the character IDs of every player in the
 // current area. Like /nameshuffle but for sprites: char1↔char2, char2↔char5,
 // etc. Players already on character-select are skipped. The original IDs
@@ -49,11 +72,7 @@ func cmdCharShuffle(client *Client, _ []string, _ string) {
 		return
 	}
 
-	type entry struct {
-		c       *Client
-		origCID int
-	}
-	var participants []entry
+	var participants []charShuffleEntry
 	var fakeCount int
 	batch := &antiPunishShieldBatch{issuer: client}
 	clients.ForEach(func(c *Client) {
@@ -68,7 +87,7 @@ func cmdCharShuffle(client *Client, _ []string, _ string) {
 			fakeCount++
 			return
 		}
-		participants = append(participants, entry{c: c, origCID: c.CharID()})
+		participants = append(participants, charShuffleEntry{c: c, origCID: c.CharID()})
 	})
 	if len(participants) < 2 {
 		if fakeCount > 0 {
@@ -127,11 +146,9 @@ func cmdCharShuffle(client *Client, _ []string, _ string) {
 	}
 	// Single coalesced CharsCheck per area is much cheaper than per-client.
 	requestCharsCheck(targetArea)
-	// Push PU updates so other players see the new char names too. Coalesced:
-	// a shuffle can touch many players at once.
-	for _, p := range participants {
-		requestPlayerData(p.c, aolib.PlayerDataTypeCharName, p.c.CurrentCharacter())
-	}
+	// Push PU updates so other players see the new char names too, and refresh
+	// the CM column if a shuffled player is shown in it.
+	publishShuffledCharacters(participants)
 
 	client.SendServerMessage(fmt.Sprintf("Shuffled characters of %d players in the area.", len(participants)+fakeCount))
 	addToBuffer(client, "CMD", fmt.Sprintf("Shuffled characters of %d players in area %v", len(participants)+fakeCount, targetArea.Name()), true)
@@ -143,11 +160,7 @@ func cmdCharShuffle(client *Client, _ []string, _ string) {
 func cmdUnCharShuffle(client *Client, _ []string, _ string) {
 	targetArea := client.Area()
 
-	type entry struct {
-		c       *Client
-		origCID int
-	}
-	var participants []entry
+	var participants []charShuffleEntry
 	clients.ForEach(func(c *Client) {
 		if c.Uid() == -1 || c.Area() != targetArea {
 			return
@@ -156,7 +169,7 @@ func cmdUnCharShuffle(client *Client, _ []string, _ string) {
 		if orig == -2 {
 			return // not shuffled
 		}
-		participants = append(participants, entry{c: c, origCID: orig})
+		participants = append(participants, charShuffleEntry{c: c, origCID: orig})
 	})
 	if len(participants) == 0 {
 		client.SendServerMessage("No players in this area have been character-shuffled.")
@@ -188,9 +201,7 @@ func cmdUnCharShuffle(client *Client, _ []string, _ string) {
 		p.c.SendServerMessage("A moderator has restored characters in this area.")
 	}
 	requestCharsCheck(targetArea)
-	for _, p := range participants {
-		requestPlayerData(p.c, aolib.PlayerDataTypeCharName, p.c.CurrentCharacter())
-	}
+	publishShuffledCharacters(participants)
 
 	client.SendServerMessage(fmt.Sprintf("Restored characters of %d players in the area.", len(participants)))
 	addToBuffer(client, "CMD", fmt.Sprintf("Restored characters of %d players in area %v", len(participants), targetArea.Name()), true)

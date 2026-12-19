@@ -209,6 +209,18 @@ func areaArupCMCell(a *area.Area) string {
 	return strings.Join(cms, ", ")
 }
 
+// clientShownInCMColumn reports whether c's current character name is rendered
+// in an area's CM ARUP cell: c is a CM of the area they stand in, or a hub GM
+// standing in one of the hub's rooms — the only two sources areaArupCMCell
+// renders. Anyone else's character change leaves every CM cell unchanged.
+func clientShownInCMColumn(c *Client) bool {
+	if c == nil || c.Uid() == -1 {
+		return false
+	}
+	a := c.Area()
+	return a != nil && (a.HasCM(c.Uid()) || clientIsHubGM(c))
+}
+
 // areaViewPackets lazily pre-serializes the FA packet and each ARUP column for
 // one view so every client sharing the view receives the same bytes.
 type areaViewPackets struct {

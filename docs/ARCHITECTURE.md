@@ -148,6 +148,12 @@ Character changes are coalesced as well:
   Queued updates are dropped if the client disconnected, so a reused UID cannot
   receive a stale character name.
 
+A character change by a client currently shown in the CM column (an area CM or
+a hub GM standing in one of the hub's rooms) also re-broadcasts the CM ARUP
+column, because the CM cell renders `CurrentCharacter()`. The same refresh runs
+once after `/charshuffle` and `/uncharshuffle`, which set character IDs directly
+rather than through `ChangeCharacter`.
+
 ## 6. Anti-raid surfaces
 
 | Surface | Where | Notes |

@@ -2483,6 +2483,11 @@ func (client *Client) ChangeCharacter(id int) {
 		if client.Uid() != -1 {
 			requestPlayerData(client, aolib.PlayerDataTypeCharName, client.CurrentCharacter())
 			requestPlayerData(client, aolib.PlayerDataTypeShowname, decode(client.Showname()))
+			// The area list's CM column renders CurrentCharacter(), so refresh
+			// it when this client is shown in it (area CM or hub GM).
+			if clientShownInCMColumn(client) {
+				sendCMArup()
+			}
 		}
 	}
 }

@@ -451,3 +451,86 @@ func TestHiddenCountsZeroHubRows(t *testing.T) {
 		}
 	}
 }
+
+// TestCMCharacterChangeRefreshesCMColumn covers a CM changing character: the
+// CM column renders CurrentCharacter(), so a character change must re-send the
+// column or every area list keeps showing the old character name until an
+// unrelated CM event triggers a CM ARUP.
+func TestCMCharacterChangeRefreshesCMColumn(t *testing.T) {
+	_, target, gmConn, _, lobby, _, _ := hubTestSetup(t)
+	origChars := getCharacters()
+	t.Cleanup(func() { setCharacters(origChars) })
+	setCharacters([]string{"Ushiwakamaru", "Async"})
+
+	target.ChangeCharacter(0)
+	if got := target.CurrentCharacter(); got != "Ushiwakamaru" {
+		t.Fatalf("setup: target character = %q, want Ushiwakamaru", got)
+	}
+	lobby.AddCM(target.Uid())
+
+	gmConn.buf.Reset()
+	target.ChangeCharacter(1)
+
+	pkts := parseFantaPackets(gmConn.String())
+	ti := findLastARUP(pkts, "2")
+	if ti == -1 {
+		t.Fatalf("CM changing character sent no CM ARUP; got %q", gmConn.String())
+	}
+	cm := pkts[ti].args[1:]
+	if len(cm) != 3 {
+		t.Fatalf("CM ARUP = %v, want 3 values (Lobby, Root Room, Extra Room)", cm)
+	}
+	if cm[0] != "Async (2)" {
+		t.Fatalf("lobby CM cell = %q, want %q", cm[0], "Async (2)")
+	}
+}
+
+// TestCharacterChangeWithoutCMDoesNotSendCMArup guards the gate: a character
+// change by a client who is not shown in any CM cell must not trigger a CM
+// ARUP broadcast, which would put a full ARUP fan-out on every CC.
+func TestCharacterChangeWithoutCMDoesNotSendCMArup(t *testing.T) {
+	_, target, gmConn, _, _, _, _ := hubTestSetup(t)
+	origChars := getCharacters()
+	t.Cleanup(func() { setCharacters(origChars) })
+	setCharacters([]string{"Ushiwakamaru", "Async"})
+
+	gmConn.buf.Reset()
+	target.ChangeCharacter(0)
+	target.ChangeCharacter(1)
+
+	pkts := parseFantaPackets(gmConn.String())
+	if ti := findLastARUP(pkts, "2"); ti != -1 {
+		t.Fatalf("non-CM character change broadcast a CM ARUP: %v", pkts[ti].args)
+	}
+}
+
+// TestHubGMCharacterChangeRefreshesCMColumn covers the other source of a CM
+// cell: a hub GM standing in one of the hub's rooms. The root's CM entry is
+// removed first so the GM is only shown through hubGMDisplays and the
+// clientIsHubGM arm is what must trigger the broadcast.
+func TestHubGMCharacterChangeRefreshesCMColumn(t *testing.T) {
+	gm, _, _, targetConn, _, root, _ := hubTestSetup(t)
+	origChars := getCharacters()
+	t.Cleanup(func() { setCharacters(origChars) })
+	setCharacters([]string{"Ushiwakamaru", "Async"})
+
+	cmdGM(gm, nil, "")
+	cmdHubArea(gm, []string{"add", "RP Room"})
+	root.RemoveCM(gm.Uid())
+
+	targetConn.buf.Reset()
+	gm.ChangeCharacter(1)
+
+	pkts := parseFantaPackets(targetConn.String())
+	ti := findLastARUP(pkts, "2")
+	if ti == -1 {
+		t.Fatalf("hub GM changing character sent no CM ARUP; got %q", targetConn.String())
+	}
+	cm := pkts[ti].args[1:]
+	if len(cm) != 3 {
+		t.Fatalf("collapsed CM ARUP = %v, want 3 values (Lobby, hub expander, Extra Room)", cm)
+	}
+	if !strings.Contains(cm[1], "Async (1) [GM]") {
+		t.Fatalf("collapsed hub CM cell = %q, want the GM's new character name", cm[1])
+	}
+}
