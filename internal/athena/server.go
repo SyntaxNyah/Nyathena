@@ -789,6 +789,7 @@ func (s *Server) ListenWS() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", HandleWS)
+	registerHubExportRoute(mux)
 	srv := &http.Server{
 		Handler: mux,
 	}
@@ -816,6 +817,7 @@ func (s *Server) ListenWSS() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", HandleWS)
+	registerHubExportRoute(mux)
 	srv := &http.Server{
 		Handler: mux,
 	}

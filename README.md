@@ -185,8 +185,8 @@ prints the GM-controller guide):
 | `/hub eject <uid>` | Move a player out of the hub's added rooms, back to the root. |
 | `/hub transfer <uid>` | Hand GM ownership to another player inside the hub. The target must not already own another hub. |
 | `/hub demote <uid>` | Moderator override: remove a GM from any hub without standing in it (same as `/ungm <uid>`). Also strips the CM rights that came with the GM role. |
-| `/hub save` | Print a copyable `HUB1.…` code describing this hub (name, description, rooms with backgrounds/docs, music, hidden counts). **Nothing is stored on the server** — keep the code yourself. |
-| `/hub load <code>` | Restore a saved layout: updates the hub you manage, or creates a new personal hub room from it if you are not in one. Invalid/reused room names are skipped and reported. |
+| `/hub save [code\|json\|link]` | Export this hub's content (name, description, music, hidden counts, and every room's name/background/doc/description/motd/evidence mode/evidence). **Nothing is stored on disk** — pick one: `code` (default) prints a copyable `HUB1.…` code (gzip-packed when shorter); `json` prints the hub config JSON itself, one line; `link` prints a temporary download link (`<base>/hub-export/<token>`), deleted after the first download or after 5 minutes; at most 3 links a minute server-wide. |
+| `/hub import <link\|json\|code>` (alias `/hub load`) | Restore a saved hub: paste a `HUB1.…` code, paste the JSON itself (one line, up to about 60 KB), or give a link — the temporary download link, or the JSON hosted on a `cdns.txt` host such as Discord CDN, Catbox or File Garden (`/hub import https://cdn.discordapp.com/attachments/…/myhub.json`). Updates the hub you manage, or creates a new personal hub room if you are not in one. Invalid/reused room names are skipped and reported; an invalid background name is ignored. Run `/hub import` bare (or `/help hub`) for the step-by-step. |
 | `/hub close confirm` | Collapse the hub now (added rooms are deleted, occupants move to the root). |
 
 **Behaviour notes**
@@ -220,10 +220,19 @@ prints the GM-controller guide):
   existing area. It is subject to the same anti-hoarding rule, the hub cap
   (`hub_max_hubs`, default 50) and the normal room-name validation, and it is
   deleted with the hub when no GM remains.
-- **Save/load without server storage:** `/hub save` prints one copyable
-  `HUB1.…` code (JSON + base64url) and writes nothing server-side. `/hub load
-  <code>` restores it, creating a personal hub room automatically when run
-  outside a hub. Music URLs in a loaded code are re-checked against `cdns.txt`.
+- **Export/import without server storage:** the hub's content is one JSON
+  document that travels three ways: a `HUB1.…` code (`/hub save`, base64url of
+  the JSON — gzipped when that is shorter), the JSON itself (`/hub save json`),
+  or a temporary download link (`/hub save link`, kept in memory only and
+  deleted on the first download or after 5 minutes; 3 links a minute
+  server-wide, `hub_export_link_ttl_seconds` / `hub_export_rate_limit` /
+  `hub_export_max_pending` in `[Hubs]`). `/hub import` takes any of them, or a
+  link to the JSON on a `cdns.txt` host (upload the downloaded file to Discord
+  or Catbox and paste the link). Imports create a personal hub room
+  automatically when run outside a hub; music URLs are re-checked against
+  `cdns.txt`, background names are validated, and evidence is restored and
+  broadcast to the room. Type `/hub import` with no arguments, or `/help hub`,
+  for the step-by-step guide.
 - **One `/gm` per IPID:** a player — moderators included — can own only one hub
   at a time, no matter how many rooms they walk into. Claiming a second area is
   refused until their GM role is released. Walking out of all the hub's rooms

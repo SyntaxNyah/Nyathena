@@ -1633,6 +1633,34 @@ hub_show_expand_in_area_list = true
 # Default: 10
 hub_collapse_announce_seconds = 10
 
+# Public http(s) origin used for temporary hub download links printed by
+# /hub save link (<base>/hub-export/<token>). Leave empty to derive it from
+# advertise_hostname and the websocket / reverse-proxy settings; when neither
+# is set, /hub save link is unavailable and /hub save (code or json) still works.
+# Example: "https://hatsune.miku.pizza"
+# Default: ""
+hub_export_base_url = ""
+
+# Server-wide limit on temporary hub download links created per window (all
+# hubs and GMs share this budget). /hub save (code) and /hub save json are not
+# limited.
+# Default: 3
+hub_export_rate_limit = 3
+
+# The window for hub_export_rate_limit, in seconds.
+# Default: 60
+hub_export_rate_window_seconds = 60
+
+# How long an unused temporary hub download stays available, in seconds. The
+# file is held in memory only and is also deleted the moment it is downloaded.
+# Default: 300 (5 minutes)
+hub_export_link_ttl_seconds = 300
+
+# How many temporary hub downloads may exist at the same time. This bounds the
+# memory they hold (a download's JSON is capped at 1 MiB).
+# Default: 16
+hub_export_max_pending = 16
+
 [Logging]
 # When a user calls a mod, each area's buffer of recent actions (IC chat, OOC
 # chat, judge actions, etc.) is flushed to a report file for review. That

@@ -1448,15 +1448,43 @@ ARUP column shows `Name (UID) [GM]` for hub GMs.
 passes the hub to `webhook.PostModcall`, which adds a `Hub` embed field;
 `alertCensorTrip` uses the same suffix.
 
-**Save/load without server storage.** `/hub save` serialises the hub to a
-`HUB1.<base64url(JSON)>` code containing the hub name, description, hide-counts
-flag, music list + replace flag, and every room's name/background/doc/description.
-The code is printed to the GM over OOC and deliberately never written to disk.
-`/hub load <code>` parses it (64 KB cap, version check) and either updates the hub
-the caller manages or, outside a hub, creates a personal hub room from it, then
-recreates missing rooms with `createHubSubArea` (respecting the room cap and
-name rules), applies settings, re-checks music URLs against `cdns.txt` and
-rebuilds the hub music view. Skipped rooms are reported back to the caller.
+**Export/import (`hub_export.go`, `hub_export_link.go`).** One JSON document
+(`hubExport`, `v: 1`) describes the hub: name, description, hide-counts flag,
+music list + replace flag, and every room's name, background, doc, description,
+motd, evidence mode and evidence (`{name, description, image}`). Content only —
+no owners, GMs, admins or bans. It travels three ways:
+- `HUB1.<base64url(JSON)>` — `/hub save` (alias `/hub save code`). The JSON is
+  gzip-compressed first when that makes the code shorter (magic bytes 0x1f 0x8b
+  tell the loader); 60 KB code cap (an inbound AO2 chat packet is capped at
+  64 KB, so a longer code could not be pasted into `/hub import` anyway).
+- the JSON itself — `/hub save json` prints it as one line for copying or editing.
+- a temporary download — `/hub save link` stores the JSON in memory under a
+  144-bit random token and prints `<base>/hub-export/<token>`, where `<base>` is
+  `hub_export_base_url` or is derived from `advertise_hostname` and the
+  websocket / reverse-proxy settings (no base URL = no links; code and JSON still
+  work). The token is served by `handleHubExportDownload`, registered on both the
+  WS and WSS muxes; a GET deletes the download before the response is written
+  (HEAD answers headers only), and unused downloads expire after
+  `hub_export_link_ttl_seconds` (300 s). Creation is capped by a server-wide
+  sliding-window `hub_export_rate_limit` (3) per
+  `hub_export_rate_window_seconds` (60) and by `hub_export_max_pending` (16)
+  files held at once, so memory stays bounded (each JSON is capped at 1 MiB).
+
+`/hub import` (alias `/hub load`) accepts any of the three, plus a link to the
+JSON on a `cdns.txt` host (Discord CDN, Catbox, File Garden; scheme-less pastes
+get https://): `fetchHubExportJSON` re-checks every redirect hop against the
+allowlist, caps redirects at 3 and the body at 1 MiB. The server's own
+temporary link is read from the store without an HTTP round-trip and is only
+consumed after the import succeeds. The JSON is validated (`v == 1`, at least
+one room, gzip decompression capped at the same 1 MiB against zip bombs) and
+applied like before: hub-level name/description/hide-counts/music (music URLs
+re-checked against `cdns.txt`), rooms matched or created with
+`createHubSubArea` (room cap + name rules), background names validated with
+`backgroundNameProblem` (invalid ones are skipped), doc/description/motd
+replaced, evidence mode set and evidence replaced via `area.SetEvidence` and
+broadcast with one `LE` per room. Skipped rooms are reported back to the caller.
+Bare `/hub import` prints the step-by-step guide; `/help hub` and `/help gm`
+carry the same walkthrough (`hubSharingGuide` in `commands_hub.go`).
 
 **Logging is tied to the hub root.** `logTargetArea` redirects every buffer and
 area-log write for a hub-created room to the hub's root area, so deleting a room

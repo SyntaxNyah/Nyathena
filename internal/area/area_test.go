@@ -133,6 +133,30 @@ func TestEvidence(t *testing.T) {
 	}
 }
 
+// SetEvidence replaces the whole list, clears on nil/empty, and keeps its own
+// copy so a caller's slice cannot change the area's evidence later.
+func TestSetEvidence(t *testing.T) {
+	a := NewArea(AreaData{}, 50, 0, EviAny)
+	a.AddEvidence("old&entry&old.png")
+
+	items := []string{"a&one&a.png", "b&two&b.png"}
+	a.SetEvidence(items)
+	if got := a.Evidence(); len(got) != 2 || got[0] != "a&one&a.png" || got[1] != "b&two&b.png" {
+		t.Fatalf("SetEvidence did not replace the list: %v", got)
+	}
+
+	// Mutating the caller's slice must not leak into the area.
+	items[0] = "changed&changed&changed.png"
+	if got := a.Evidence(); got[0] != "a&one&a.png" {
+		t.Fatalf("SetEvidence kept the caller's slice: %v", got)
+	}
+
+	a.SetEvidence(nil)
+	if got := a.Evidence(); len(got) != 0 {
+		t.Fatalf("SetEvidence(nil) left evidence behind: %v", got)
+	}
+}
+
 // Out-of-range indexes (negative, or one past the last valid index) must be
 // rejected rather than panicking on the underlying slice.
 func TestEvidenceOutOfRangeIndexes(t *testing.T) {

@@ -492,6 +492,17 @@ func (a *Area) AddEvidence(evi string) {
 	a.mu.Unlock()
 }
 
+// SetEvidence replaces the area's whole evidence list with a copy of evi.
+// A nil or empty list clears it. The copy keeps the caller's slice from being
+// mutated later through the area's list.
+func (a *Area) SetEvidence(evi []string) {
+	next := make([]string, len(evi))
+	copy(next, evi)
+	a.mu.Lock()
+	a.evidence = next
+	a.mu.Unlock()
+}
+
 // RemoveEvidence removes a piece of evidence to the area.
 func (a *Area) RemoveEvidence(id int) {
 	a.mu.Lock()

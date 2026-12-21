@@ -24,13 +24,56 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MangosArentLiterature/Athena/internal/area"
 	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/permissions"
 )
 
-const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|demote <uid>|save|load <code>|close confirm]\n/hub save prints a copyable code for this hub; nothing is stored on the server. /hub load <code> restores one. Moderators can /hub demote <uid> from anywhere."
+const hubUsage = "Usage: /hub [info|list|rename <name>|desc [-c] [text]|areas|area add <name>|area remove <#|name>|area rename <#|name> <new name>|music list|music add <track|url>|music remove <#|name>|music clear|music replace [on|off]|music refresh|hide <on|off>|move <uid> <room>|eject <uid>|transfer <uid>|demote <uid>|save [code|json|link]|import <link|json|code>|close confirm]\n/hub save prints a config you keep yourself (nothing is stored on the server): a HUB1.… code by default, the JSON itself (json), or a temporary download link (link). /hub import loads one; run it bare for the step-by-step. Moderators can /hub demote <uid> from anywhere."
+
+// hubImportHelpText is the step-by-step shown by /hub import with no arguments.
+func hubImportHelpText() string {
+	return "Import a hub config with /hub import <link | json | code>\n" +
+		"  1. In your hub run /hub save link — the server keeps a temporary copy of the hub's JSON for " +
+		formatHubExportTTL(hubExportLinkTTL()) + " and replies with a download link.\n" +
+		"     Open the link to download the .json file (the server deletes it after the first download).\n" +
+		"  2. Upload that file to Discord (attach it in any channel, then Copy Link on the attachment) or to\n" +
+		"     Catbox (catbox.moe) — any link on the server's CDN list works.\n" +
+		"  3. Run /hub import <that link>.\n" +
+		"  No hosting needed: /hub save prints a HUB1.… code and /hub save json prints the JSON itself —\n" +
+		"  paste either one after /hub import (pasted text fits one chat message, about 60 KB).\n" +
+		"  Outside a hub a new personal hub room is created. You must be the hub's GM (or a moderator)."
+}
+
+// hubSaveHelpText is the guide shown by /hub save with an unknown mode.
+const hubSaveHelpText = "Usage: /hub save [code|json|link]\n" +
+	"  code — a HUB1.… code to copy (default); paste it into /hub import anywhere\n" +
+	"  json — the hub config JSON itself, one line; paste it into /hub import or edit it\n" +
+	"  link — a temporary download link <base>/hub-export/<token>: open it to download the .json file\n" +
+	"         (deleted after the first download or when it expires); upload the file to Discord or\n" +
+	"         Catbox and /hub import that link"
+
+// hubSharingGuide is the /help hub walkthrough: every way to export a hub and
+// every way to import one back.
+func hubSharingGuide() string {
+	return "Sharing a hub — export and import:\n" +
+		"  Export — /hub save [code|json|link] (nothing is stored on the server):\n" +
+		"    /hub save        prints a HUB1.… code to copy (gzip-packed when that is shorter)\n" +
+		"    /hub save json   prints the hub config JSON itself, one line (editable)\n" +
+		"    /hub save link   prints a temporary download link: open it to download the .json file; the\n" +
+		"                     server deletes it after the first download or in " + formatHubExportTTL(hubExportLinkTTL()) + "\n" +
+		"  Import — /hub import <link | json | code> (you must be the hub's GM or a moderator; outside a\n" +
+		"  hub a new personal hub room is created):\n" +
+		"    1. Big hubs: /hub save link → open the link and download the .json file → upload that file to\n" +
+		"       Discord (attach it in any channel, then Copy Link on the attachment) or Catbox (catbox.moe)\n" +
+		"       → /hub import <that link>. Any host on the server's CDN list works.\n" +
+		"    2. No hosting: paste it — /hub import HUB1.… (a code from /hub save) or /hub import {\"v\":1,…}\n" +
+		"       (the JSON from /hub save json). Pasted text must fit one chat message (about 60 KB).\n" +
+		"    This server's own temporary link works directly too: /hub import <temporary link>.\n" +
+		"  Type /hub import with no arguments for the import steps on their own.\n\n"
+}
 
 const gmUsage = "Usage: /gm [uid1],[uid2]... | /gm * | /gm list | /gm new [name]\nRun /gm with no arguments in an area to turn it into a hub. /gm new creates your own personal hub room anywhere (useful when the area you are in is protected). One IPID can own only one hub at a time; mini-areas added inside it are part of it."
 
@@ -382,7 +425,7 @@ func cmdHub(client *Client, args []string, usage string) {
 	case "demote", "ungm":
 		cmdUngm(client, rest, usage)
 	case "save", "export":
-		hubSaveCode(client)
+		hubSaveConfig(client, rest)
 	case "load", "import":
 		hubLoadCode(client, rest)
 	case "close":
@@ -943,10 +986,10 @@ func cmdHubTransfer(client *Client, args []string) {
 	logger.WriteAudit(fmt.Sprintf("HUB | %s transferred hub '%s' to %s", oocDisplayName(client), h.Name(), oocDisplayName(target)))
 }
 
-// hubSaveCode prints a copyable hub configuration code. The server deliberately
-// writes nothing to disk: the GM keeps the code locally and can paste it into
-// /hub load later.
-func hubSaveCode(client *Client) {
+// hubSaveConfig handles /hub save [code|json|link]. The server deliberately
+// writes nothing to disk: the GM keeps the code or JSON themselves, or gets a
+// link to a temporary in-memory download that deletes itself.
+func hubSaveConfig(client *Client, args []string) {
 	h := requireHub(client)
 	if h == nil {
 		return
@@ -954,6 +997,24 @@ func hubSaveCode(client *Client) {
 	if denyHubManage(client, h) {
 		return
 	}
+	mode := "code"
+	if len(args) > 0 {
+		mode = strings.ToLower(args[0])
+	}
+	switch mode {
+	case "code", "string":
+		hubSaveCode(client, h)
+	case "json":
+		hubSaveJSON(client, h)
+	case "link", "url", "download":
+		hubSaveLink(client, h)
+	default:
+		client.SendServerMessage(hubSaveHelpText)
+	}
+}
+
+// hubSaveCode prints a copyable HUB1.… configuration code.
+func hubSaveCode(client *Client, h *Hub) {
 	code, err := exportHubCode(h)
 	if err != nil {
 		client.SendServerMessage("Could not build a hub config code: " + err.Error())
@@ -961,27 +1022,75 @@ func hubSaveCode(client *Client) {
 	}
 	client.SendServerMessage(fmt.Sprintf("Hub config code for %q (copy it somewhere safe; this server stores nothing):", h.Name()))
 	client.SendServerMessage(code)
-	client.SendServerMessage("Restore it anywhere with: /hub load <code>")
+	client.SendServerMessage("Import it anywhere with: /hub import <code>")
 	addToBuffer(client, "CMD", "Saved the hub configuration as a local code.", false)
-	logger.WriteAudit(fmt.Sprintf("HUB | %s exported hub '%s' (id %d)", oocDisplayName(client), h.Name(), h.ID()))
+	logger.WriteAudit(fmt.Sprintf("HUB | %s exported hub '%s' (id %d) as a code", oocDisplayName(client), h.Name(), h.ID()))
 }
 
-// hubLoadCode restores a hub from a pasted code. Inside a hub the caller
-// manages, it updates that hub; outside one it creates a new personal hub room
-// from the exported layout.
-func hubLoadCode(client *Client, args []string) {
-	if len(args) == 0 {
-		client.SendServerMessage("Usage: /hub load <code>  (get a code from /hub save)")
+// hubSaveJSON prints the hub config JSON itself, one line, ready to paste into
+// /hub import or to edit.
+func hubSaveJSON(client *Client, h *Hub) {
+	raw, err := exportHubJSON(h)
+	if err != nil {
+		client.SendServerMessage("Could not build the hub config JSON: " + err.Error())
 		return
 	}
-	exp, err := parseHubExport(strings.Join(args, " "))
+	client.SendServerMessage(fmt.Sprintf("Hub config JSON for %q, one line (copy it somewhere safe; this server stores nothing):", h.Name()))
+	client.SendServerMessage(string(raw))
+	client.SendServerMessage("Import it anywhere with: /hub import <json> — or use /hub save link for a download file")
+	addToBuffer(client, "CMD", "Saved the hub configuration as JSON.", false)
+	logger.WriteAudit(fmt.Sprintf("HUB | %s exported hub '%s' (id %d) as JSON", oocDisplayName(client), h.Name(), h.ID()))
+}
+
+// hubSaveLink stores a temporary download of the hub JSON and prints its link.
+func hubSaveLink(client *Client, h *Hub) {
+	link, ttl, err := createHubExportLink(h)
 	if err != nil {
-		client.SendServerMessage(err.Error())
+		client.SendServerMessage("Could not create a hub download link: " + err.Error())
+		return
+	}
+	client.SendServerMessage(fmt.Sprintf("Temporary hub download for %q (deleted after the first download or in %s):",
+		h.Name(), formatHubExportTTL(ttl)))
+	client.SendServerMessage(link)
+	client.SendServerMessage("Download it, upload the .json file to Discord or Catbox, then run: /hub import <link> — or import this link directly: /hub import " + link)
+	addToBuffer(client, "CMD", "Created a temporary hub download link.", false)
+	logger.WriteAudit(fmt.Sprintf("HUB | %s exported hub '%s' (id %d) as a temporary download", oocDisplayName(client), h.Name(), h.ID()))
+}
+
+// formatHubExportTTL renders a link lifetime the way players read it.
+func formatHubExportTTL(ttl time.Duration) string {
+	if ttl >= time.Minute && ttl%time.Minute == 0 {
+		minutes := int(ttl / time.Minute)
+		if minutes == 1 {
+			return "1 minute"
+		}
+		return fmt.Sprintf("%d minutes", minutes)
+	}
+	seconds := int(ttl / time.Second)
+	if seconds == 1 {
+		return "1 second"
+	}
+	return fmt.Sprintf("%d seconds", seconds)
+}
+
+// hubLoadCode restores a hub from a HUB1.… code, the hub config JSON itself, or
+// a link to a JSON file (this server's temporary download, or a cdns.txt host).
+// Inside a hub the caller manages, it updates that hub; outside one it creates
+// a new personal hub room from the exported layout. Bare, it prints the
+// step-by-step guide.
+func hubLoadCode(client *Client, args []string) {
+	if len(args) == 0 {
+		client.SendServerMessage(hubImportHelpText())
 		return
 	}
 	h := hubForArea(client.Area())
 	if h != nil && !canManageHub(client, h) {
-		client.SendServerMessage("Only this hub's GM can load a config into it. Use /gm new first, or run /hub load outside a hub.")
+		client.SendServerMessage("Only this hub's GM can load a config into it. Use /gm new first, or run /hub import outside a hub.")
+		return
+	}
+	exp, ownToken, err := resolveHubImport(strings.Join(args, " "))
+	if err != nil {
+		client.SendServerMessage(err.Error())
 		return
 	}
 	newlyCreated := false
@@ -995,11 +1104,12 @@ func hubLoadCode(client *Client, args []string) {
 		if rootName == "" {
 			rootName = strings.TrimSpace(exp.Name)
 		}
-		newHub, _, errMsg := createPersonalHub(client, rootName, root.Background, root.Doc, root.Description)
+		bg := safeImportBackground(root.Background)
+		newHub, _, errMsg := createPersonalHub(client, rootName, bg, root.Doc, root.Description)
 		if newHub == nil && rootName != "" {
 			// The exported root name may now be taken; fall back to the normal
 			// personal-room name and keep the rest of the layout.
-			newHub, _, errMsg = createPersonalHub(client, "", root.Background, root.Doc, root.Description)
+			newHub, _, errMsg = createPersonalHub(client, "", bg, root.Doc, root.Description)
 		}
 		if newHub == nil {
 			client.SendServerMessage(errMsg)
@@ -1013,6 +1123,10 @@ func hubLoadCode(client *Client, args []string) {
 	}
 	applyHubExportMeta(h, exp)
 	created, updated, skipped := applyHubExportRooms(h, exp)
+	if ownToken != "" {
+		// The temporary download the config came from is used up once it loaded.
+		removeHubExportLink(ownToken)
+	}
 	areaTopologyMu.Lock()
 	republishAreaTopologyLocked()
 	areaTopologyMu.Unlock()
@@ -1027,7 +1141,7 @@ func hubLoadCode(client *Client, args []string) {
 	if newlyCreated {
 		client.SendServerMessage("A personal hub room was created for it; it will be deleted when the hub has no GM left.")
 	}
-	addToBuffer(client, "CMD", "Loaded a hub configuration from a code.", false)
+	addToBuffer(client, "CMD", "Loaded a hub configuration.", false)
 	logger.WriteAudit(fmt.Sprintf("HUB | %s imported hub '%s' (id %d): %d created, %d updated", oocDisplayName(client), h.Name(), h.ID(), created, updated))
 }
 

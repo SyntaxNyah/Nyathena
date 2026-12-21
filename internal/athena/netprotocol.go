@@ -1822,7 +1822,7 @@ func pktAddEvi(client *Client, p *aolib.Packet) {
 	if err != nil {
 		return
 	}
-	client.Area().AddEvidence(pe.Name + "&" + pe.Description + "&" + pe.Image)
+	client.Area().AddEvidence(joinEvidenceEntry(pe.Name, pe.Description, pe.Image))
 	broadcastToArea(client.Area(), &aolib.LE{Evidence: leEvidenceItems(client.Area().Evidence())})
 	addToBuffer(client, "EVI", fmt.Sprintf("Added evidence: %v | %v", pe.Name, pe.Description), false)
 }
@@ -1852,7 +1852,7 @@ func pktEditEvi(client *Client, p *aolib.Packet) {
 	if err != nil {
 		return
 	}
-	client.Area().EditEvidence(ee.ID, ee.Name+"&"+ee.Description+"&"+ee.Image)
+	client.Area().EditEvidence(ee.ID, joinEvidenceEntry(ee.Name, ee.Description, ee.Image))
 	broadcastToArea(client.Area(), &aolib.LE{Evidence: leEvidenceItems(client.Area().Evidence())})
 	addToBuffer(client, "EVI", fmt.Sprintf("Updated evidence %v to %v | %v", ee.ID, ee.Name, ee.Description), false)
 }

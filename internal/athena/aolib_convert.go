@@ -6,21 +6,35 @@ import (
 	aolib "github.com/AO-Underground/aolib/go/v2"
 )
 
+// splitAmpTriple splits an "a&b&c" string into its three fields; missing trailing
+// fields come back empty. Nyathena stores both evidence entries
+// ("name&description&image") and character data ("name&desc&evidence") this way.
+func splitAmpTriple(s string) (first, second, third string) {
+	parts := strings.SplitN(s, "&", 3)
+	if len(parts) > 0 {
+		first = parts[0]
+	}
+	if len(parts) > 1 {
+		second = parts[1]
+	}
+	if len(parts) > 2 {
+		third = parts[2]
+	}
+	return first, second, third
+}
+
+// joinEvidenceEntry builds the stored "name&description&image" evidence entry
+// from the three fields a client sends in its add/edit evidence packets.
+func joinEvidenceEntry(name, description, image string) string {
+	return name + "&" + description + "&" + image
+}
+
 // leEvidenceItems converts Nyathena's "name&description&image" evidence strings
 // into aolib's typed []LEEvidenceItem.
 func leEvidenceItems(ev []string) []aolib.LEEvidenceItem {
 	out := make([]aolib.LEEvidenceItem, len(ev))
 	for i, s := range ev {
-		parts := strings.SplitN(s, "&", 3)
-		if len(parts) > 0 {
-			out[i].Name = parts[0]
-		}
-		if len(parts) > 1 {
-			out[i].Description = parts[1]
-		}
-		if len(parts) > 2 {
-			out[i].Image = parts[2]
-		}
+		out[i].Name, out[i].Description, out[i].Image = splitAmpTriple(s)
 	}
 	return out
 }
@@ -30,16 +44,7 @@ func leEvidenceItems(ev []string) []aolib.LEEvidenceItem {
 func scCharDataItems(strs []string) []aolib.SCCharDataItem {
 	out := make([]aolib.SCCharDataItem, len(strs))
 	for i, s := range strs {
-		parts := strings.SplitN(s, "&", 3)
-		if len(parts) > 0 {
-			out[i].Name = parts[0]
-		}
-		if len(parts) > 1 {
-			out[i].Desc = parts[1]
-		}
-		if len(parts) > 2 {
-			out[i].Evidence = parts[2]
-		}
+		out[i].Name, out[i].Desc, out[i].Evidence = splitAmpTriple(s)
 	}
 	return out
 }

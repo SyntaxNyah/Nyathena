@@ -498,6 +498,22 @@ type HubConfig struct {
 	AllowLobbyClaim      bool `toml:"hub_allow_lobby_claim"`
 	ShowHubInAreaList    bool `toml:"hub_show_expand_in_area_list"`
 	CollapseAnnounceSecs int  `toml:"hub_collapse_announce_seconds"`
+	// HubExportBaseURL is the public http(s) origin used for temporary hub
+	// download links (<base>/hub-export/<token>). Empty derives it from
+	// advertise_hostname and the reverse-proxy / websocket port settings; when
+	// that is empty too, /hub save link is unavailable and codes/JSON still work.
+	HubExportBaseURL string `toml:"hub_export_base_url"`
+	// HubExportRateLimit is how many temporary hub download links may be
+	// created server-wide per HubExportRateWindowSeconds.
+	HubExportRateLimit int `toml:"hub_export_rate_limit"`
+	// HubExportRateWindowSeconds is the global export-link rate limit window.
+	HubExportRateWindowSeconds int `toml:"hub_export_rate_window_seconds"`
+	// HubExportLinkTTLSeconds is how long a temporary hub download stays
+	// available before it is deleted (a download deletes it immediately).
+	HubExportLinkTTLSeconds int `toml:"hub_export_link_ttl_seconds"`
+	// HubExportMaxPending caps how many temporary hub downloads may exist at
+	// the same time, bounding the memory they hold.
+	HubExportMaxPending int `toml:"hub_export_max_pending"`
 }
 
 // Returns a default configuration.
@@ -679,16 +695,21 @@ func DefaultConfig() *Config {
 		},
 		DefaultMudaeConfig(),
 		HubConfig{
-			EnableHub:            false,
-			MaxHubs:              50,
-			MaxAreas:             8,
-			MusicMaxEntries:      200,
-			GMGraceSeconds:       600,
-			GMLeaveGraceSeconds:  60,
-			HidePlayerCounts:     false,
-			AllowLobbyClaim:      false,
-			ShowHubInAreaList:    true,
-			CollapseAnnounceSecs: 10,
+			EnableHub:                  false,
+			MaxHubs:                    50,
+			MaxAreas:                   8,
+			MusicMaxEntries:            200,
+			GMGraceSeconds:             600,
+			GMLeaveGraceSeconds:        60,
+			HidePlayerCounts:           false,
+			AllowLobbyClaim:            false,
+			ShowHubInAreaList:          true,
+			CollapseAnnounceSecs:       10,
+			HubExportBaseURL:           "",
+			HubExportRateLimit:         3,
+			HubExportRateWindowSeconds: 60,
+			HubExportLinkTTLSeconds:    300,
+			HubExportMaxPending:        16,
 		},
 	}
 }
