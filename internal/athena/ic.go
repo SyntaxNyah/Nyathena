@@ -132,12 +132,9 @@ func parseDeskModifier(s string) aolib.DeskModifier {
 	return packetutil.DeskModifierFromWire[packetutil.AtoiOrZero(s)]
 }
 
-// parseShout splits a shout_modifier wire token into the typed enum and the
-// optional custom name. The client escapes '&' as "<and>" on the wire, so the
-// custom-objection token arrives as "4<and>name"; the token is decoded before
-// the split, like the other FantaCode-escaped fields (see ms.Offset).
+// parseShout splits a shout_modifier wire token ("4&name") into the typed enum
+// and the optional custom name.
 func parseShout(raw string) (aolib.ShoutModifier, string) {
-	raw = decode(raw)
 	if n, name, ok := strings.Cut(raw, "&"); ok {
 		return packetutil.ShoutModifierFromWire[packetutil.AtoiOrZero(n)], name
 	}
