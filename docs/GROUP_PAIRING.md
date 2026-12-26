@@ -195,7 +195,8 @@ and players pair by character as before.
 
 With it, a pair is a group of two, and players are invited by UID:
 
-- `/pair <uid>` is `/grouppair <uid>`. Asking back whoever invited you is a yes.
+- `/pair <uid>` is `/grouppair <uid>`. Asking anybody in the
+  group that invited you is a yes.
 - From a client that sent `PG`, the character of the partner in an `MS` does not
   count. In a pair it still sends it, because of the order: `4^1` when the
   speaker stands behind.
@@ -234,7 +235,9 @@ last. The speaker only has a `uid`, the rest is in the `MS`. Members whose looks
 knows yet are left out.
 
 A comment is a message in the `commentary` layout whose speaker is not the
-focus, while the message of the focus is the last one on the main stage. When
+focus, while the message of the focus is the last one on the main stage. When a
+member spoke last and the group changes to `commentary` or to another focus, the
+stage is given to the focus at once. When
 somebody else spoke last, members speak as usual, and the `focus` of their `PGS`
 is the speaker. A comment can have `pair_comment_length` characters and is not recorded in a
 testimony.

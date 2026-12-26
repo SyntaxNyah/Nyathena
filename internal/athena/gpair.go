@@ -99,6 +99,10 @@ func startGroupPair(client *Client, args []string, force bool) {
 			g.accept(client)
 			return
 		}
+		if g := client.PairGroup(); g != nil && g.isInvitation(client) {
+			client.SendServerMessage("You are invited to a pairing group. Answer first with /accept or /deny.")
+			return
+		}
 		if g := client.PairGroup(); g != nil && !(pairGroupsOn() && !g.IsForced() && g.isAdmin(client)) {
 			client.SendServerMessage("You are already in a pairing group.")
 			return

@@ -218,6 +218,23 @@ func (g *PairGroup) isComment(c *Client) bool {
 		g.focus != c && c.Area().OnStage() == g.focus.Uid()
 }
 
+// giveStageToFocus lets the others comment before the focused member has said
+// anything, when somebody of the group was the last on the main stage.
+func (g *PairGroup) giveStageToFocus() {
+	g.mu.Lock()
+	g.fixRolesLocked()
+	layout, focus, joined := g.layoutLocked(), g.focus, slices.Clone(g.joined)
+	g.mu.Unlock()
+	if layout != layoutCommentary || focus == nil {
+		return
+	}
+	a := focus.Area()
+	onStage := a.OnStage()
+	if slices.ContainsFunc(joined, func(c *Client) bool { return c.Uid() == onStage && looksOf(focus, c) != nil }) {
+		a.SetOnStage(focus.Uid())
+	}
+}
+
 // refusesComment tells the client when a comment is too long.
 func refusesComment(client *Client, text string) bool {
 	g := client.PairGroup()
@@ -325,7 +342,15 @@ func speakerOrder(pair []*Client, speaker *Client, behind bool) []*Client {
 func (g *PairGroup) isWantedBack(client *Client, uids []string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return pairGroupsOn() && !g.accepted[client.Uid()] && g.admin != nil && len(uids) == 1 && uids[0] == strconv.Itoa(g.admin.Uid())
+	return pairGroupsOn() && !g.accepted[client.Uid()] && len(uids) == 1 &&
+		slices.ContainsFunc(g.joined, func(c *Client) bool { return strconv.Itoa(c.Uid()) == uids[0] })
+}
+
+// isInvitation reports whether client still has to answer.
+func (g *PairGroup) isInvitation(client *Client) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.accepted[client.Uid()]
 }
 
 // acceptIfChosen accepts for the players whose old client has from as the
@@ -527,6 +552,7 @@ func cmdPairLayout(client *Client, args []string, _ string) {
 	g.mu.Lock()
 	g.layout = layout
 	g.mu.Unlock()
+	g.giveStageToFocus()
 	g.sendGroup()
 	g.tell("The pairing group is shown like this now: " + layout + ".")
 }
@@ -588,6 +614,7 @@ func cmdPairFocus(client *Client, args []string, _ string) {
 		client.SendServerMessage("That player has not accepted yet.")
 		return
 	}
+	g.giveStageToFocus()
 	g.sendGroup()
 	g.tell(oocDisplayName(member) + " has the main stage now.")
 }

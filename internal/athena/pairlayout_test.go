@@ -2,6 +2,7 @@ package athena
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,40 @@ func TestInvitationsToAPairGroup(t *testing.T) {
 	want(t, got[len(got)-2:], "PG##-1#-1##%", "PGI#-1###0#0##%")
 }
 
+func TestAThirdPlayerAcceptsByAskingAnyMember(t *testing.T) {
+	for name, answer := range map[string]func(w *layoutWorld){
+		"the command":            func(w *layoutWorld) { cmdAccept(w.cleo, nil, "") },
+		"the admin":              func(w *layoutWorld) { cmdPair(w.cleo, []string{"11"}, "") },
+		"the other":              func(w *layoutWorld) { cmdPair(w.cleo, []string{"12"}, "") },
+		"an old client, admin":   func(w *layoutWorld) { w.cleo.receive(picks("one", "Maya", "2", "0")) },
+		"an old client, another": func(w *layoutWorld) { w.cleo.receive(picks("one", "Maya", "2", "1")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newLayoutWorld(t)
+			cmdGroupPair(w.anna, []string{"12"}, "")
+			cmdAccept(w.bob, nil, "")
+			cmdGroupPair(w.anna, []string{"13"}, "")
+			answer(w)
+			if g := w.anna.PairGroup(); g == nil || len(g.acceptedMembers()) != 3 {
+				t.Errorf("Cleo is not in the group: %q", packets(w.cleoC, "CT#"))
+			}
+		})
+	}
+}
+
+func TestAnInvitationIsAnsweredBeforeInvitingOthers(t *testing.T) {
+	w := newLayoutWorld(t)
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	packets(w.bobC, "")
+	cmdPair(w.bob, []string{"13"}, "")
+	if got := packets(w.bobC, "CT#"); len(got) != 1 || !strings.Contains(got[0], "/deny") {
+		t.Errorf("Bob got %q", got)
+	}
+	if w.cleo.PairGroup() != nil || len(w.anna.PairGroup().acceptedMembers()) != 1 {
+		t.Error("Bob has invited or accepted")
+	}
+}
+
 func TestPairGroupHasALimit(t *testing.T) {
 	w := newLayoutWorld(t)
 	config.PairGroupSize = 2
@@ -131,13 +166,10 @@ func TestInvitationRunsOut(t *testing.T) {
 	w := newLayoutWorld(t)
 	config.PairInvitationSeconds = 1
 	cmdGroupPair(w.anna, []string{"12"}, "")
-	for deadline := time.Now().Add(5 * time.Second); w.bob.PairGroup() != nil; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); w.bob.PairGroup() != nil || w.anna.PairGroup() != nil; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the invitation never ends")
+			t.Fatal("the invitation never ends, or Anna is in a group alone")
 		}
-	}
-	if w.anna.PairGroup() != nil {
-		t.Error("Anna is in a group alone")
 	}
 }
 
@@ -420,6 +452,39 @@ func TestOnlyTheFocusIsCommentedOn(t *testing.T) {
 	scene(w.bob, "six that is long", "Edgeworth", "1", "PGS#commentary#12#12#")
 	scene(w.anna, "seven", "Phoenix", "0", "PGS#commentary#11#11#")
 	scene(w.bob, "eight", "Edgeworth", "1", "PGS#commentary#11#12#")
+}
+
+func TestCommentsBeginWithTheLayout(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.PairCommentary = true
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	cmdAccept(w.bob, nil, "")
+	said := 0
+	scene := func(want string) {
+		t.Helper()
+		packets(w.annaC, "")
+		said++ // nothing is said twice
+		w.bob.receive(line(strconv.Itoa(said), "Edgeworth", "1", "0"))
+		if got := packets(w.annaC, "PGS#"); len(got) != 1 || !strings.HasPrefix(got[0], want) {
+			t.Errorf("Anna got %q, want %q", got, want)
+		}
+	}
+	// Nobody has seen Anna yet.
+	scene("PGS#together#11#12#")
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	scene("PGS#commentary#12#12#")
+
+	cmdPairLayout(w.anna, []string{"together"}, "")
+	w.anna.receive(line("one", "Phoenix", "0", "0"))
+	scene("PGS#together#11#12#")
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	scene("PGS#commentary#11#12#")
+
+	// A stranger keeps the stage.
+	cmdPairLayout(w.anna, []string{"together"}, "")
+	w.cleo.receive(line("two", "Maya", "2", "0"))
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	scene("PGS#commentary#12#12#")
 }
 
 func TestLeavingTheAreaLeavesThePairGroup(t *testing.T) {
