@@ -627,6 +627,8 @@ type Client struct {
 	// partnerWanted is set while the character in PairWantedID is also the
 	// answer to an invitation: until the player leaves or declines.
 	partnerWanted atomic.Bool
+	// nextGroupName is for the next pair group that the player starts.
+	nextGroupName atomic.Pointer[string]
 	// nextExtras came with a MEX for the next packet. Read loop only.
 	nextExtras messageExtras
 

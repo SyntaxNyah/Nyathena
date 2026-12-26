@@ -483,16 +483,26 @@ func cmdPairLayout(client *Client, args []string, _ string) {
 	g.tell("The pairing group is shown like this now: " + layout + ".")
 }
 
-// cmdPairName handles /pairname. Without a text the group has no name again.
+// cmdPairName handles /pairname: it names the group of an admin, or the next one
+// of somebody in none. Two groups can have the same name. Empty is no name.
 func cmdPairName(client *Client, args []string, _ string) {
 	const longest = 40
-	g := groupOfAdmin(client)
-	if g == nil {
-		return
-	}
 	name := strings.Join(strings.Fields(decode(strings.Join(args, " "))), " ")
 	if utf8.RuneCountInString(name) > longest {
 		client.SendServerMessage(fmt.Sprintf("The name of a pairing group can have at most %d characters.", longest))
+		return
+	}
+	if client.PairGroup() == nil {
+		client.nextGroupName.Store(&name)
+		if name == "" {
+			client.SendServerMessage("Your next pairing group has no name.")
+		} else {
+			client.SendServerMessage(fmt.Sprintf("Your next pairing group is called %q.", name))
+		}
+		return
+	}
+	g := groupOfAdmin(client)
+	if g == nil {
 		return
 	}
 	g.mu.Lock()

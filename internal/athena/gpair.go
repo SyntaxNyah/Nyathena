@@ -190,6 +190,8 @@ func startGroupPair(client *Client, args []string, force bool) {
 	}
 	if force {
 		g.joined = slices.Clone(members)
+	} else if name := client.nextGroupName.Swap(nil); name != nil {
+		g.name = *name
 	}
 	for _, m := range g.members {
 		m.SetPairGroup(g)

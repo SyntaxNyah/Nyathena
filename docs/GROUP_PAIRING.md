@@ -239,12 +239,12 @@ spoke before. In `follow` their offsets are moved so that the speaker is in the
 middle, in `commentary` everybody appears alone.
 
 The one who starts a group is its admin, and the member who is there the longest
-takes over. Only the admin can use these and `/pairorder`:
+takes over. In a group, only the admin can use these and `/pairorder`:
 
 | Command | Behavior |
 |---|---|
 | `/grouppair <uid> [uid ...]` | invites more players |
 | `/pairlayout <layout>` | changes the layout |
-| `/pairname [name]` | names the group, or takes its name away; at most 40 characters |
+| `/pairname [name]` | names the group, or takes its name away; at most 40 characters. In no group, it is for the next one that the player starts, so that the first invitation has it. The name is only for people to read, and several groups can have the same |
 | `/pairfocus <uid>` | gives a member the main stage |
 | `/pairremove <uid>` | takes a member or an invitation out |

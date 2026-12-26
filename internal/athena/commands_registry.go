@@ -838,7 +838,7 @@ func initCommands() {
 			handler:  cmdPairName,
 			minArgs:  0,
 			usage:    "Usage: /pairname [name]",
-			desc:     "Names your pairing group, if you are its admin. Without a name it has none again.",
+			desc:     "Names your pairing group, if you are its admin, or the next one that you start. Without a name it has none.",
 			reqPerms: permissions.PermissionField["NONE"],
 			category: "general",
 		},

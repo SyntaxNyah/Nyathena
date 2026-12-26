@@ -189,6 +189,35 @@ func TestTheAdminNamesThePairGroup(t *testing.T) {
 	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":13}#{"uid":12}#%`)
 }
 
+func TestAPairGroupIsNamedBeforeTheInvitation(t *testing.T) {
+	w := newLayoutWorld(t)
+	cmdPairName(w.anna, []string{"Defence"}, "")
+	cmdPairName(w.cleo, []string{"Defence"}, "")
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	if got := packets(w.bobC, "PGI"); len(got) != 1 || !strings.HasSuffix(got[0], "#60#Defence#%") {
+		t.Errorf("Bob got %q", got)
+	}
+	cmdAccept(w.bob, nil, "")
+	cmdLeaveGroup(w.bob, nil, "")
+	packets(w.bobC, "")
+
+	// The group of Cleo has the same name, and is another one.
+	cmdGroupPair(w.cleo, []string{"12"}, "")
+	cmdAccept(w.bob, nil, "")
+	want(t, packets(w.bobC, "PG#"), `PG#together#13#13#Defence#{"uid":13}#{"uid":12}#%`)
+	if w.anna.PairGroup() != nil || w.bob.PairGroup() != w.cleo.PairGroup() {
+		t.Error("the groups are mixed up")
+	}
+	cmdLeaveGroup(w.cleo, nil, "")
+	packets(w.bobC, "")
+
+	// It was for that group only.
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	if got := packets(w.bobC, "PGI"); len(got) == 0 || !strings.HasSuffix(got[len(got)-1], "#60##%") {
+		t.Errorf("Bob got %q", got)
+	}
+}
+
 func TestMessageComesWithItsPairGroup(t *testing.T) {
 	w := newLayoutWorld(t)
 	w.group(t)
