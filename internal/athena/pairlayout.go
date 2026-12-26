@@ -258,7 +258,8 @@ func applyPairScene(client *Client, ms *MSToClient) {
 
 	var partner *Client
 	for _, m := range spoke {
-		if m != client && looksOf(m, client) != nil && (layout != layoutWide || m.Pos() == client.Pos()) {
+		// As in every pair, only somebody at the same position.
+		if m != client && looksOf(m, client) != nil && m.Pos() == client.Pos() {
 			partner = m
 			break
 		}

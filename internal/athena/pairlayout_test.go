@@ -197,6 +197,18 @@ func TestMessageComesWithItsPairGroup(t *testing.T) {
 		t.Errorf("Bob got %q", now)
 	}
 
+	// Somebody at another position is not beside the speaker.
+	w.bob.SetPos("pro")
+	for _, layout := range []string{"together", "follow"} {
+		cmdPairLayout(w.anna, []string{layout}, "")
+		packets(w.cleoC, "")
+		w.anna.receive(line("at "+layout, "Phoenix", "0", "-30"))
+		if old = packets(w.cleoC, "MS#"); len(old) != 1 || strings.Contains(old[0], "Edgeworth") {
+			t.Errorf("Cleo got %q", old)
+		}
+	}
+	packets(w.bobC, "")
+
 	// A new character looks different, which nobody knows yet.
 	w.bob.SetCharID(1 + 2)
 	w.anna.receive(line("four", "Phoenix", "0", "0"))

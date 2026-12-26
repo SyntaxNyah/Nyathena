@@ -202,6 +202,9 @@ and nothing else: ordinary pairs never need it.
 | `wide` | `pair_wide` | `pair_wide` | everybody at their own position, and the picture moves to the speaker |
 | `commentary` | `pair_commentary` | `pair_commentary` (off by default) | the focused member; the others in a corner, who can speak at the same time |
 
+In `together` and `follow`, clients show only the members at the same position as
+the speaker, as in every pair.
+
 | Packet | Direction | When |
 |---|---|---|
 | `PG#%` | client → server | once, to get the others |
