@@ -18,8 +18,8 @@ import (
 // group is shown; docs/GROUP_PAIRING.md describes them and the packets:
 //
 //	PG#%                                        a client asks for them
-//	PG#<layout>#<admin>#<focus>#<member>...#%   to the members, on every change
-//	PGI#<uid>#<name>#<layout>#<members>#<seconds>#%   to an invited player
+//	PG#<layout>#<admin>#<focus>#<name>#<member>...#%   to the members, on every change
+//	PGI#<uid>#<name>#<layout>#<members>#<seconds>#<group>#%   to an invited player
 //	PGS#<layout>#<focus>#<speaker>#<member>...#%      right before an MS and its MEX
 //
 // Like MEX they are always FantaCode, also on a connection that uses JSON.
@@ -131,7 +131,7 @@ func (g *PairGroup) sendGroup() {
 		g.mu.Unlock()
 		return
 	}
-	values := []string{g.layoutLocked(), strconv.Itoa(g.admin.Uid()), strconv.Itoa(g.focus.Uid())}
+	values := []string{g.layoutLocked(), strconv.Itoa(g.admin.Uid()), strconv.Itoa(g.focus.Uid()), g.name}
 	for _, m := range g.members {
 		values = append(values, pairMember{UID: m.Uid(), Pending: !g.accepted[m.Uid()]}.text())
 	}
@@ -148,8 +148,8 @@ func (g *PairGroup) sendGroup() {
 // sendNoGroup tells a client that it is in no group and has no invitation.
 func sendNoGroup(c *Client) {
 	if c.wantsGroups.Load() {
-		c.sendPrebuilt(wirePacket("PG", "", "-1", "-1"))
-		c.sendPrebuilt(wirePacket("PGI", "-1", "", "", "0", "0"))
+		c.sendPrebuilt(wirePacket("PG", "", "-1", "-1", ""))
+		c.sendPrebuilt(wirePacket("PGI", "-1", "", "", "0", "0", ""))
 	}
 }
 
@@ -161,12 +161,16 @@ func (g *PairGroup) invite(from, to *Client) {
 		seconds = config.PairInvitationSeconds
 	}
 	g.mu.Lock()
-	layout, size := g.layoutLocked(), len(g.joined)
+	name, layout, size := g.name, g.layoutLocked(), len(g.joined)
 	g.mu.Unlock()
 	if to.wantsGroups.Load() {
-		to.sendPrebuilt(wirePacket("PGI", strconv.Itoa(from.Uid()), oocDisplayName(from), layout, strconv.Itoa(size), strconv.Itoa(seconds)))
+		to.sendPrebuilt(wirePacket("PGI", strconv.Itoa(from.Uid()), oocDisplayName(from), layout, strconv.Itoa(size), strconv.Itoa(seconds), name))
 	} else {
-		to.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group with you. Members: %s. Choose them as your partner or type /accept to accept, or /deny to decline.", oocDisplayName(from), g.roster()))
+		called := ""
+		if name != "" {
+			called = fmt.Sprintf(" called %q", name)
+		}
+		to.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group%s with you. Members: %s. Choose them as your partner or type /accept to accept, or /deny to decline.", oocDisplayName(from), called, g.roster()))
 	}
 	uid := to.Uid()
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() {
@@ -477,6 +481,33 @@ func cmdPairLayout(client *Client, args []string, _ string) {
 	g.mu.Unlock()
 	g.sendGroup()
 	g.tell("The pairing group is shown like this now: " + layout + ".")
+}
+
+// cmdPairName handles /pairname. Without a text the group has no name again.
+func cmdPairName(client *Client, args []string, _ string) {
+	const longest = 40
+	g := groupOfAdmin(client)
+	if g == nil {
+		return
+	}
+	name := strings.Join(strings.Fields(decode(strings.Join(args, " "))), " ")
+	if utf8.RuneCountInString(name) > longest {
+		client.SendServerMessage(fmt.Sprintf("The name of a pairing group can have at most %d characters.", longest))
+		return
+	}
+	g.mu.Lock()
+	changed := g.name != name
+	g.name = name
+	g.mu.Unlock()
+	if !changed {
+		return
+	}
+	g.sendGroup()
+	if name == "" {
+		g.tell("The pairing group has no name now.")
+	} else {
+		g.tell(fmt.Sprintf("The pairing group is called %q now.", name))
+	}
 }
 
 // cmdPairFocus handles /pairfocus.

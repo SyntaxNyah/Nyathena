@@ -220,8 +220,8 @@ the speaker, as in every pair.
 | Packet | Direction | When |
 |---|---|---|
 | `PG#%` | client → server | once, to get the others |
-| `PG#<layout>#<admin>#<focus>#<member>…#%` | to the members | on every change; without members there is no group |
-| `PGI#<uid>#<name>#<layout>#<members>#<seconds>#%` | to an invited player | `seconds` is 0 when the invitation is over |
+| `PG#<layout>#<admin>#<focus>#<name>#<member>…#%` | to the members | on every change; without members there is no group |
+| `PGI#<uid>#<name>#<layout>#<members>#<seconds>#<group>#%` | to an invited player | `seconds` is 0 when the invitation is over; `group` is the name of the group |
 | `PGS#<layout>#<focus>#<speaker>#<member>…#%` | to the area | right before the `MEX` and `MS` of a member |
 
 `admin`, `focus` and `speaker` are UIDs. A member is a JSON object as text, from
@@ -245,5 +245,6 @@ takes over. Only the admin can use these and `/pairorder`:
 |---|---|
 | `/grouppair <uid> [uid ...]` | invites more players |
 | `/pairlayout <layout>` | changes the layout |
+| `/pairname [name]` | names the group, or takes its name away; at most 40 characters |
 | `/pairfocus <uid>` | gives a member the main stage |
 | `/pairremove <uid>` | takes a member or an invitation out |

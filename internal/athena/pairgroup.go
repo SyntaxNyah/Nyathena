@@ -40,6 +40,7 @@ type PairGroup struct {
 	leash    bool         // true when this group is the render mirror of a /leash claim
 
 	// How it is shown and by whom, see pairlayout.go.
+	name         string
 	layout       string
 	admin, focus *Client   // focus has the main stage in the commentary layout
 	joined       []*Client // the one who is there the longest first

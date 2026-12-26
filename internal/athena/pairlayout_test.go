@@ -92,12 +92,12 @@ func TestInvitationsToAPairGroup(t *testing.T) {
 	w := newLayoutWorld(t)
 	cmdGroupPair(w.anna, []string{"12"}, "")
 	invitation := packets(w.bobC, "")
-	if len(invitation) != 1 || !strings.HasPrefix(invitation[0], "PGI#11#") || !strings.HasSuffix(invitation[0], "#together#1#60#%") {
+	if len(invitation) != 1 || !strings.HasPrefix(invitation[0], "PGI#11#") || !strings.HasSuffix(invitation[0], "#together#1#60##%") {
 		t.Fatalf("Bob got %q", invitation)
 	}
-	want(t, packets(w.annaC, "PG#"), `PG#together#11#11#{"uid":11}#{"uid":12,"pending":true}#%`)
+	want(t, packets(w.annaC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12,"pending":true}#%`)
 	cmdAccept(w.bob, nil, "")
-	want(t, packets(w.bobC, "PG#"), `PG#together#11#11#{"uid":11}#{"uid":12}#%`)
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12}#%`)
 
 	// Only the admin invites more, and an old client is asked in OOC.
 	cmdGroupPair(w.bob, []string{"13"}, "")
@@ -115,7 +115,7 @@ func TestInvitationsToAPairGroup(t *testing.T) {
 		t.Fatal("Bob is in a group alone")
 	}
 	got := packets(w.bobC, "PG")
-	want(t, got[len(got)-2:], "PG##-1#-1#%", "PGI#-1###0#0#%")
+	want(t, got[len(got)-2:], "PG##-1#-1##%", "PGI#-1###0#0##%")
 }
 
 func TestPairGroupHasALimit(t *testing.T) {
@@ -161,9 +161,32 @@ func TestOnlyTheAdminChangesThePairGroup(t *testing.T) {
 	cmdPairFocus(w.anna, []string{"13"}, "")
 	cmdPairOrder(w.anna, []string{"12", "front"}, "")
 	got := packets(w.bobC, "PG#")
-	want(t, got[len(got)-1:], `PG#wide#11#13#{"uid":12}#{"uid":11}#{"uid":13}#%`)
+	want(t, got[len(got)-1:], `PG#wide#11#13##{"uid":12}#{"uid":11}#{"uid":13}#%`)
 	cmdLeaveGroup(w.anna, nil, "")
-	want(t, packets(w.bobC, "PG#"), `PG#wide#12#13#{"uid":12}#{"uid":13}#%`)
+	want(t, packets(w.bobC, "PG#"), `PG#wide#12#13##{"uid":12}#{"uid":13}#%`)
+}
+
+func TestTheAdminNamesThePairGroup(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.group(t)
+	cmdPairName(w.bob, []string{"Defence"}, "")
+	want(t, packets(w.bobC, "PG#"))
+	cmdPairName(w.anna, []string{"The", "Defence"}, "")
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11#The Defence#{"uid":11}#{"uid":12}#{"uid":13}#%`)
+	cmdPairName(w.anna, []string{strings.Repeat("a", 41)}, "")
+	want(t, packets(w.bobC, "PG#"))
+
+	// An invited player reads it too.
+	cmdPairRemove(w.anna, []string{"12"}, "")
+	packets(w.bobC, "")
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	if got := packets(w.bobC, "PGI"); len(got) != 1 || !strings.HasSuffix(got[0], "#60#The Defence#%") {
+		t.Errorf("Bob got %q", got)
+	}
+	cmdAccept(w.bob, nil, "")
+	packets(w.bobC, "")
+	cmdPairName(w.anna, nil, "")
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":13}#{"uid":12}#%`)
 }
 
 func TestMessageComesWithItsPairGroup(t *testing.T) {
@@ -223,7 +246,7 @@ func picks(text, character, charID, partner string) string {
 func TestOldClientsInviteByCharacter(t *testing.T) {
 	w := newLayoutWorld(t)
 	w.cleo.receive(picks("one", "Maya", "2", "0"))
-	want(t, packets(w.annaC, "PGI"), "PGI#13#Cleo#together#1#60#%")
+	want(t, packets(w.annaC, "PGI"), "PGI#13#Cleo#together#1#60##%")
 	// The client repeats it with every message.
 	w.cleo.receive(picks("two", "Maya", "2", "0"))
 	want(t, packets(w.annaC, "PGI"))
@@ -252,7 +275,7 @@ func TestOldClientsInviteByCharacter(t *testing.T) {
 	// Somebody else instead.
 	packets(w.bobC, "")
 	w.cleo.receive(picks("seven", "Maya", "2", "1"))
-	want(t, packets(w.bobC, "PGI"), "PGI#13#Cleo#together#1#60#%")
+	want(t, packets(w.bobC, "PGI"), "PGI#13#Cleo#together#1#60##%")
 	if w.anna.PairGroup() != nil {
 		t.Error("the pair before goes on")
 	}
