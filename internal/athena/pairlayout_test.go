@@ -218,13 +218,30 @@ func TestAPairGroupIsNamedBeforeTheInvitation(t *testing.T) {
 	}
 }
 
+func TestTheOthersSeeWhereAMemberStands(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.anna.receive("PGP#20<and>-5#1#")
+	if got := w.anna.PairInfo().offset; got != "" {
+		t.Errorf("alone, Anna moved to %q", got)
+	}
+	w.group(t)
+	w.anna.receive("PGP#20<and>-500#1#")
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11,"x":20,"y":-100,"flip":true}#{"uid":12}#{"uid":13}#%`)
+	w.anna.receive("PGP#20<and>-100#1#")
+	w.anna.receive("PGP#")
+	want(t, packets(w.bobC, "PG#"))
+	w.anna.receive("PGP#x#0#")
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12}#{"uid":13}#%`)
+}
+
 func TestMessageComesWithItsPairGroup(t *testing.T) {
 	w := newLayoutWorld(t)
 	w.group(t)
 	w.bob.receive("MEX#")
 	w.bob.receive("MEX#glow##")
 	w.bob.receive(line("one", "Edgeworth", "1", "20<and>-5"))
-	got := packets(w.bobC, "")
+	want(t, packets(w.annaC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12,"x":20,"y":-5}#{"uid":13}#%`)
+	got := slices.DeleteFunc(packets(w.bobC, ""), func(p string) bool { return strings.HasPrefix(p, "PG#") })
 	if len(got) != 3 || got[0] != `PGS#together#11#12#{"uid":12}#%` || !strings.HasPrefix(got[1], "MEX#") || !strings.HasPrefix(got[2], "MS#") {
 		t.Fatalf("Bob got %q", got)
 	}

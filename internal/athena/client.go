@@ -1890,6 +1890,13 @@ func (client *Client) SetPairInfo(name string, emote string, flip string, offset
 	client.mu.Unlock()
 }
 
+// SetPairPlace updates where a client stands, and leaves the rest of its looks.
+func (client *Client) SetPairPlace(flip string, offset string) {
+	client.mu.Lock()
+	client.pair.flip, client.pair.offset = flip, offset
+	client.mu.Unlock()
+}
+
 // PairWantedID returns the character the client wishes to pair with.
 func (client *Client) PairWantedID() int {
 	client.mu.Lock()

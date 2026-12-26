@@ -18,6 +18,7 @@ import (
 // group is shown; docs/GROUP_PAIRING.md describes them and the packets:
 //
 //	PG#%                                        a client asks for them
+//	PGP#<offset>#<flip>#%                       where a member stands now, as in an MS
 //	PG#<layout>#<admin>#<focus>#<name>#<member>...#%   to the members, on every change
 //	PGI#<uid>#<name>#<layout>#<members>#<seconds>#<group>#%   to an invited player
 //	PGS#<layout>#<focus>#<speaker>#<member>...#%      right before an MS and its MEX
@@ -74,11 +75,20 @@ func wirePacket(header string, values ...string) []byte {
 	return []byte(b.String())
 }
 
-// pairMember is a member in PG and PGS. A pending one has not answered yet.
+// groupMember is a member in PG. Without a place they stand in the middle, and a
+// pending one has not answered yet.
+type groupMember struct {
+	UID     int  `json:"uid"`
+	X       int  `json:"x,omitempty"`
+	Y       int  `json:"y,omitempty"`
+	Flip    bool `json:"flip,omitempty"`
+	Pending bool `json:"pending,omitempty"`
+}
+
+// pairMember is a member in PGS.
 type pairMember struct {
-	UID             int  `json:"uid"`
-	Pending         bool `json:"pending,omitempty"`
-	*pairMemberLook      // not for the speaker, who is in the MS
+	UID             int `json:"uid"`
+	*pairMemberLook     // not for the speaker, who is in the MS
 }
 
 type pairMemberLook struct {
@@ -91,8 +101,9 @@ type pairMemberLook struct {
 	Look  string `json:"look"`
 }
 
-func (m pairMember) text() string {
-	b, err := json.Marshal(m)
+// jsonText is a member as text, for one field of a packet.
+func jsonText(member any) string {
+	b, err := json.Marshal(member)
 	if err != nil {
 		return "{}"
 	}
@@ -132,11 +143,17 @@ func (g *PairGroup) sendGroup() {
 		return
 	}
 	values := []string{g.layoutLocked(), strconv.Itoa(g.admin.Uid()), strconv.Itoa(g.focus.Uid()), g.name}
-	for _, m := range g.members {
-		values = append(values, pairMember{UID: m.Uid(), Pending: !g.accepted[m.Uid()]}.text())
-	}
-	joined := slices.Clone(g.joined)
+	members, joined := slices.Clone(g.members), slices.Clone(g.joined)
 	g.mu.Unlock()
+	for _, m := range members {
+		member := groupMember{UID: m.Uid(), Pending: !slices.Contains(joined, m)}
+		if !member.Pending {
+			info := m.PairInfo()
+			offset := parseOffset(info.offset)
+			member.X, member.Y, member.Flip = offset.X, offset.Y, info.flip == "1"
+		}
+		values = append(values, jsonText(member))
+	}
 	packet := wirePacket("PG", values...)
 	for _, m := range joined {
 		if m.wantsGroups.Load() {
@@ -256,9 +273,9 @@ func applyPairScene(client *Client, ms *MSToClient) {
 	values := []string{layout, strconv.Itoa(focus.Uid()), strconv.Itoa(client.Uid())}
 	for _, m := range members {
 		if m == client {
-			values = append(values, pairMember{UID: m.Uid()}.text())
+			values = append(values, jsonText(pairMember{UID: m.Uid()}))
 		} else if look := looksOf(m, client); look != nil && slices.Contains(joined, m) {
-			values = append(values, pairMember{UID: m.Uid(), pairMemberLook: look}.text())
+			values = append(values, jsonText(pairMember{UID: m.Uid(), pairMemberLook: look}))
 		}
 	}
 	ms.scene = wirePacket("PGS", values...)
@@ -413,6 +430,33 @@ func (client *Client) wireFor(ms *MSToClient, wire []byte) []byte {
 func pktPG(client *Client, _ *aolib.Packet) {
 	client.wantsGroups.Store(true)
 	if g := client.PairGroup(); g != nil {
+		g.sendGroup()
+	}
+}
+
+// pktPGP is where a member stands from now on, also in the messages of the
+// others. It says the same as an MS, without a message.
+func pktPGP(client *Client, p *aolib.Packet) {
+	const farthest = 100
+	g := client.PairGroup()
+	if g == nil || !pairGroupsOn() || len(p.Body) < 2 {
+		return
+	}
+	offset := parseOffset(p.Body[0])
+	x, y := max(-farthest, min(farthest, offset.X)), max(-farthest, min(farthest, offset.Y))
+	flip := "0"
+	if p.Body[1] == "1" {
+		flip = "1"
+	}
+	before := client.PairInfo()
+	client.SetPairPlace(flip, fmt.Sprintf("%d<and>%d", x, y))
+	g.sendIfMoved(client, before)
+}
+
+// sendIfMoved sends the group again when c stands elsewhere than before.
+func (g *PairGroup) sendIfMoved(c *Client, before ClientPairInfo) {
+	now := c.PairInfo()
+	if parseOffset(now.offset) != parseOffset(before.offset) || (now.flip == "1") != (before.flip == "1") {
 		g.sendGroup()
 	}
 }

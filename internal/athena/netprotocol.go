@@ -1154,9 +1154,11 @@ func pktIC(client *Client, p *aolib.Packet) {
 	if hasForcedIniswap {
 		ownLook = "" // it would tell who is behind the forced character
 	}
+	before := client.PairInfo()
 	client.SetPairInfo(ownCharName, ownEmote, strconv.Itoa(packetutil.FlipToWire[ownFlip]), ownOffset, ownLook)
 	if group != nil {
 		group.hasSpoken(client)
+		group.sendIfMoved(client, before)
 	}
 	client.SetLastMsg(ms.Message)
 	client.SetLastTextColor(strconv.Itoa(packetutil.TextColorToWire[ownTextColor]))

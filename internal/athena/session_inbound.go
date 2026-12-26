@@ -126,6 +126,11 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 			return
 		}
 		pktPG(client, pkt)
+	case "PGP":
+		if client.Uid() == -1 {
+			return
+		}
+		pktPGP(client, pkt)
 	case "MEX":
 		if client.Uid() == -1 {
 			return
