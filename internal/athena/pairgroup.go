@@ -38,6 +38,12 @@ type PairGroup struct {
 	groupID  string       // stable id carried in the GP roster packet
 	forced   bool         // true when created by /forcegrouppair (members had no say)
 	leash    bool         // true when this group is the render mirror of a /leash claim
+
+	// How it is shown and by whom, see pairlayout.go.
+	layout       string
+	admin, focus *Client   // focus has the main stage in the commentary layout
+	joined       []*Client // the one who is there the longest first
+	spoke        []*Client // the one who spoke last first
 }
 
 // roster returns a human-readable, comma-joined member name list.
@@ -87,6 +93,7 @@ func (g *PairGroup) dissolve(reason string) {
 		if m.supportsGroupPair() {
 			m.Send(&GP{GroupID: groupID, Members: []GPMember{}})
 		}
+		sendNoGroup(m)
 	}
 }
 
@@ -174,6 +181,7 @@ func (g *PairGroup) remove(member *Client, reason string) {
 			if m.supportsGroupPair() {
 				m.Send(&GP{GroupID: g.groupID, Members: []GPMember{}})
 			}
+			sendNoGroup(m)
 		}
 	} else {
 		for _, m := range members {
@@ -187,6 +195,7 @@ func (g *PairGroup) remove(member *Client, reason string) {
 	if member.supportsGroupPair() {
 		member.Send(&GP{GroupID: g.groupID, Members: []GPMember{}})
 	}
+	sendNoGroup(member)
 }
 
 // reorder moves an accepted member within the roster (front→back ordering,
@@ -256,6 +265,7 @@ func (g *PairGroup) accept(member *Client) {
 		return
 	}
 	g.accepted[member.Uid()] = true
+	g.joined = append(g.joined, member)
 	members := append([]*Client(nil), g.members...)
 	g.mu.Unlock()
 

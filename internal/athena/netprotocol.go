@@ -176,7 +176,7 @@ func pktId(client *Client, p *aolib.Packet) {
 // advertised: the server builds the ARUP columns from each client's own FA
 // view (see areaview.go), so hub area lists stay aligned too.
 func serverFeatures() []string {
-	return []string{
+	return append([]string{
 		"noencryption", "yellowtext", "prezoom", "flipping", "customobjections",
 		"fastloading", "deskmod", "evidence", "cccc_ic_support", "casing_alerts",
 		"modcall_reason", "looping_sfx", "additive", "effects", "y_offset",
@@ -187,7 +187,7 @@ func serverFeatures() []string {
 		// Looks and text effects of IC messages (MEX).
 		"message_extras",
 		"arup",
-	}
+	}, pairFeatures()...)
 }
 
 // sendFeatureList sends one client the server's FL capability list.
@@ -850,6 +850,8 @@ func pktIC(client *Client, p *aolib.Packet) {
 		// is documented and understood as a character count, so enforce it as one.
 		client.SendServerMessage("Your message exceeds the maximum message length!")
 		return
+	case refusesComment(client, msgText):
+		return
 	case ms.Message == client.LastMsg():
 		logger.LogWarningf("dropped MS from IPID:%v UID:%v — duplicate of LastMsg", client.Ipid(), client.Uid())
 		return
@@ -1059,6 +1061,7 @@ func pktIC(client *Client, p *aolib.Packet) {
 	// standard pair slots from the first partner (so FantaCode/legacy clients
 	// still render a pair) and the JSON-only additional_chars list from the rest.
 	applyPairGroupInjection(client, ms)
+	applyPairScene(client, ms)
 
 	// Offset validation
 	if ms.Offset != "" {
@@ -1080,7 +1083,10 @@ func pktIC(client *Client, p *aolib.Packet) {
 	}
 
 	// Testimony recorder
-	if client.Pos() == "wit" && client.Area().TstState() != area.TRIdle {
+	// It has what is said on the main stage, without the comments.
+	group := client.PairGroup()
+	isComment := group != nil && group.isComment(client)
+	if client.Pos() == "wit" && !isComment && client.Area().TstState() != area.TRIdle {
 		switch client.Area().TstState() {
 		case area.TRRecording:
 			if client.Area().TstLen() >= config.MaxStatement+1 {
@@ -1144,6 +1150,9 @@ func pktIC(client *Client, p *aolib.Packet) {
 		ownLook = "" // it would tell who is behind the forced character
 	}
 	client.SetPairInfo(ownCharName, ownEmote, strconv.Itoa(packetutil.FlipToWire[ownFlip]), ownOffset, ownLook)
+	if group != nil {
+		group.hasSpoken(client)
+	}
 	client.SetLastMsg(ms.Message)
 	client.SetLastTextColor(strconv.Itoa(packetutil.TextColorToWire[ownTextColor]))
 	newShowname := ownShowname

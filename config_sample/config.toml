@@ -1429,6 +1429,23 @@ Join our Discord: https://discord.gg/your-invite-here
 # Default: false
 enable_community_vote = false
 
+# Pairing groups with an admin who picks how the group is shown. Clients that
+# know them get an invitation to click on. Ordinary pairs and /grouppair always
+# work, also when this is false.
+enable_pair_groups = true
+# The layouts that an admin can pick with /pairlayout besides "together":
+# "follow" keeps the one who speaks in the middle.
+pair_follow = true
+# "wide" lets members stand at several positions, with the picture moving there.
+pair_wide = true
+# "commentary" lets members comment from the corner while another one speaks.
+pair_commentary = false
+# The most players in a group, and the longest comment in characters.
+pair_group_size = 8
+pair_comment_length = 120
+# How long an invitation can be answered.
+pair_invitation_seconds = 60
+
 # Percentage of a room's eligible voters that must vote yes for a community
 # vote to pass. The target does not count towards the room total, moderators
 # cannot vote and do not count, and one IPID counts as one voter.

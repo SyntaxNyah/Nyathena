@@ -1,0 +1,241 @@
+package athena
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MangosArentLiterature/Athena/internal/area"
+)
+
+// layoutWorld has Anna, Bob and Cleo in one area. Cleo has an old client.
+type layoutWorld struct {
+	area               *area.Area
+	anna, bob, cleo    *Client
+	annaC, bobC, cleoC *capturingConn
+}
+
+func newLayoutWorld(t *testing.T) *layoutWorld {
+	t.Helper()
+	newShieldTestWorld(t)
+	config.MaxMsg = 256
+	config.EnablePairGroups, config.PairFollow, config.PairWide, config.PairCommentary = true, true, true, false
+	config.PairGroupSize, config.PairInvitationSeconds, config.PairCommentLength = 3, 60, 10
+	before := charactersPtr.Load()
+	names := []string{"Phoenix", "Edgeworth", "Maya"}
+	charactersPtr.Store(&names)
+	t.Cleanup(func() { charactersPtr.Store(before) })
+	w := &layoutWorld{area: area.NewArea(area.AreaData{Name: "Pairs", Bg: "default"}, 50, 10, area.EviAny)}
+	t.Cleanup(setupTestAreas([]*area.Area{w.area}))
+	join := func(uid, char int, name string) (*Client, *capturingConn) {
+		conn := &capturingConn{}
+		c := NewClient(conn, "ip-"+name)
+		c.sendCh = nil // written at once
+		c.uid, c.area, c.oocName = uid, w.area, name
+		c.SetCharID(char)
+		clients.AddClient(c)
+		clients.RegisterUID(c)
+		return c, conn
+	}
+	w.anna, w.annaC = join(11, 0, "Anna")
+	w.bob, w.bobC = join(12, 1, "Bob")
+	w.cleo, w.cleoC = join(13, 2, "Cleo")
+	w.anna.receive("PG#")
+	w.bob.receive("PG#")
+	return w
+}
+
+// packets returns what a client got since the last time that starts with prefix.
+func packets(conn *capturingConn, prefix string) []string {
+	var got []string
+	for _, frame := range conn.snapshot() {
+		// The player list is not of interest here.
+		if strings.HasPrefix(frame, prefix) && !strings.HasPrefix(frame, "PU#") {
+			got = append(got, frame)
+		}
+	}
+	conn.mu.Lock()
+	conn.written = nil
+	conn.mu.Unlock()
+	return got
+}
+
+func (w *layoutWorld) group(t *testing.T) {
+	t.Helper()
+	cmdGroupPair(w.anna, []string{"12", "13"}, "")
+	cmdAccept(w.bob, nil, "")
+	cmdAccept(w.cleo, nil, "")
+	if g := w.anna.PairGroup(); g == nil || len(g.acceptedMembers()) != 3 {
+		t.Fatal("no group of three")
+	}
+	packets(w.annaC, "")
+	packets(w.bobC, "")
+	packets(w.cleoC, "")
+}
+
+// line is an MS with an offset.
+func line(text, character, charID, offset string) string {
+	fields := strings.Split(chat(text, character, charID, "-1"), "#")
+	fields[18] = offset
+	return strings.Join(fields, "#")
+}
+
+func want(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestInvitationsToAPairGroup(t *testing.T) {
+	w := newLayoutWorld(t)
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	invitation := packets(w.bobC, "")
+	if len(invitation) != 1 || !strings.HasPrefix(invitation[0], "PGI#11#") || !strings.HasSuffix(invitation[0], "#together#1#60#%") {
+		t.Fatalf("Bob got %q", invitation)
+	}
+	want(t, packets(w.annaC, "PG#"), `PG#together#11#11#{"uid":11}#{"uid":12,"pending":true}#%`)
+	cmdAccept(w.bob, nil, "")
+	want(t, packets(w.bobC, "PG#"), `PG#together#11#11#{"uid":11}#{"uid":12}#%`)
+
+	// Only the admin invites more, and an old client is asked in OOC.
+	cmdGroupPair(w.bob, []string{"13"}, "")
+	if w.cleo.PairGroup() != nil {
+		t.Fatal("Bob is no admin")
+	}
+	cmdGroupPair(w.anna, []string{"13"}, "")
+	if got := packets(w.cleoC, ""); len(got) != 1 || !strings.Contains(got[0], "/accept") {
+		t.Fatalf("Cleo got %q", got)
+	}
+	cmdDeny(w.cleo, nil, "")
+
+	cmdLeaveGroup(w.anna, nil, "")
+	if w.bob.PairGroup() != nil {
+		t.Fatal("Bob is in a group alone")
+	}
+	got := packets(w.bobC, "PG")
+	want(t, got[len(got)-2:], "PG##-1#-1#%", "PGI#-1###0#0#%")
+}
+
+func TestPairGroupHasALimit(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.PairGroupSize = 2
+	cmdGroupPair(w.anna, []string{"12", "13"}, "")
+	if w.anna.PairGroup() != nil {
+		t.Fatal("the group is too large")
+	}
+}
+
+func TestInvitationRunsOut(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.PairInvitationSeconds = 1
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	for deadline := time.Now().Add(5 * time.Second); w.bob.PairGroup() != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the invitation never ends")
+		}
+	}
+	if w.anna.PairGroup() != nil {
+		t.Error("Anna is in a group alone")
+	}
+}
+
+func TestOnlyTheAdminChangesThePairGroup(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.group(t)
+	cmdPairLayout(w.bob, []string{"wide"}, "")
+	cmdPairFocus(w.bob, []string{"12"}, "")
+	cmdPairOrder(w.bob, []string{"12", "front"}, "")
+	cmdPairRemove(w.bob, []string{"13"}, "")
+	want(t, packets(w.bobC, "PG#"))
+
+	// What is turned off is not even named.
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	if got := packets(w.annaC, ""); len(got) != 1 || strings.Contains(got[0], "commentary") {
+		t.Errorf("Anna got %q", got)
+	}
+	want(t, pairFeatures(), "pair_groups", "pair_follow", "pair_wide")
+
+	cmdPairLayout(w.anna, []string{"wide"}, "")
+	cmdPairFocus(w.anna, []string{"13"}, "")
+	cmdPairOrder(w.anna, []string{"12", "front"}, "")
+	got := packets(w.bobC, "PG#")
+	want(t, got[len(got)-1:], `PG#wide#11#13#{"uid":12}#{"uid":11}#{"uid":13}#%`)
+	cmdLeaveGroup(w.anna, nil, "")
+	want(t, packets(w.bobC, "PG#"), `PG#wide#12#13#{"uid":12}#{"uid":13}#%`)
+}
+
+func TestMessageComesWithItsPairGroup(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.group(t)
+	w.bob.receive("MEX#")
+	w.bob.receive("MEX#glow##")
+	w.bob.receive(line("one", "Edgeworth", "1", "20<and>-5"))
+	got := packets(w.bobC, "")
+	if len(got) != 3 || got[0] != `PGS#together#11#12#{"uid":12}#%` || !strings.HasPrefix(got[1], "MEX#") || !strings.HasPrefix(got[2], "MS#") {
+		t.Fatalf("Bob got %q", got)
+	}
+	packets(w.cleoC, "")
+	w.anna.receive(line("two", "Phoenix", "0", "-30"))
+	want(t, packets(w.bobC, "PGS"), `PGS#together#11#11#{"uid":11}#{"uid":12,"name":"Edgeworth","emote":"normal","pos":"def","x":20,"y":-5,"flip":false,"look":"glow"}#%`)
+
+	// Cleo sees an ordinary pair.
+	old := packets(w.cleoC, "")
+	if len(old) != 1 || !strings.Contains(old[0], "#1#Edgeworth#normal#-30<and>0#20<and>-5#") {
+		t.Fatalf("Cleo got %q", old)
+	}
+	// With the speaker in the middle the partner keeps the distance.
+	cmdPairLayout(w.anna, []string{"follow"}, "")
+	packets(w.cleoC, "")
+	packets(w.bobC, "")
+	w.anna.receive(line("three", "Phoenix", "0", "-30"))
+	if old = packets(w.cleoC, ""); len(old) != 1 || !strings.Contains(old[0], "#1#Edgeworth#normal#0<and>0#50<and>-5#") {
+		t.Errorf("Cleo got %q", old)
+	}
+	if now := packets(w.bobC, "MS#"); len(now) != 1 || !strings.Contains(now[0], "#-30<and>0#20<and>-5#") {
+		t.Errorf("Bob got %q", now)
+	}
+
+	// A new character looks different, which nobody knows yet.
+	w.bob.SetCharID(1 + 2)
+	w.anna.receive(line("four", "Phoenix", "0", "0"))
+	want(t, packets(w.bobC, "PGS"), `PGS#follow#11#11#{"uid":11}#%`)
+}
+
+func TestCommentsAreShort(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.PairCommentary = true
+	w.group(t)
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	packets(w.annaC, "")
+	w.bob.receive(line("far too long for a comment", "Edgeworth", "1", "0"))
+	want(t, packets(w.annaC, "MS#"))
+	w.bob.receive(line("short", "Edgeworth", "1", "0"))
+	w.anna.receive(line("as long as it has to be", "Phoenix", "0", "0"))
+	if got := packets(w.annaC, "PGS#commentary#11#"); len(got) != 2 {
+		t.Errorf("Anna got %q", got)
+	}
+}
+
+func TestLeavingTheAreaLeavesThePairGroup(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.group(t)
+	w.cleo.SetArea(area.NewArea(area.AreaData{Name: "Other"}, 50, 10, area.EviAny))
+	leaveGroupOfArea(w.cleo)
+	if w.cleo.PairGroup() != nil || w.bob.PairGroup() == nil {
+		t.Error("only Cleo should have left")
+	}
+}
+
+// Without the setting everything is as before.
+func TestPairGroupsCanBeTurnedOff(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.EnablePairGroups = false
+	w.group(t)
+	w.bob.receive(line("one", "Edgeworth", "1", "0"))
+	want(t, packets(w.bobC, "PGS"))
+	if len(pairFeatures()) != 0 {
+		t.Error("announced although it is off")
+	}
+}

@@ -360,6 +360,7 @@ type ClientPairInfo struct {
 	flip      string
 	offset    string
 	look      string // what the last message brought with a MEX
+	charID    int    // who they were then
 	wanted_id int
 }
 
@@ -621,6 +622,8 @@ type Client struct {
 	// empty MEX). queueMu keeps a MEX and its MS together in sendCh.
 	wantsExtras atomic.Bool
 	queueMu     sync.Mutex
+	// wantsGroups is set when the client asks for pair groups (a PG).
+	wantsGroups atomic.Bool
 	// nextExtras came with a MEX for the next packet. Read loop only.
 	nextExtras messageExtras
 
@@ -1878,6 +1881,7 @@ func (client *Client) PairInfo() ClientPairInfo {
 func (client *Client) SetPairInfo(name string, emote string, flip string, offset string, look string) {
 	client.mu.Lock()
 	client.pair.name, client.pair.emote, client.pair.flip, client.pair.offset, client.pair.look = name, emote, flip, offset, look
+	client.pair.charID = client.char
 	client.mu.Unlock()
 }
 
@@ -2116,6 +2120,7 @@ func (client *Client) CheckBanned(by db.BanLookup) bool {
 func (client *Client) JoinArea(area *area.Area) {
 	oldArea := client.Area()
 	client.SetArea(area)
+	leaveGroupOfArea(client)
 	area.AddChar(client.CharID())
 	if !client.Hidden() {
 		area.AddVisiblePlayer()

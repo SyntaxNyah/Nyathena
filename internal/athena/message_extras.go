@@ -72,21 +72,30 @@ func pktMEX(client *Client, p *aolib.Packet) {
 	client.nextExtras = messageExtras{look: value(0), textEffects: value(1)}
 }
 
-// sendMessage sends an IC message with its extras in front. wire is the message
-// as this client gets it. Nothing may come between the two: the extras would be
+// sendMessage sends an IC message with its group and extras in front. wire is the message
+// as this client gets it. Nothing may come between them: the extras would be
 // dropped, or go with another speaker's message.
 func (client *Client) sendMessage(ms *MSToClient, wire []byte) {
 	var extras []byte
 	if client.wantsExtras.Load() {
 		extras = ms.extrasWire()
 	}
+	var packets [][]byte
+	if ms.scene != nil && client.wantsGroups.Load() {
+		packets = append(packets, ms.scene)
+	}
+	if extras != nil {
+		packets = append(packets, extras)
+	}
+	packets = append(packets, client.wireFor(ms, wire))
 	switch {
-	case extras == nil:
-		client.sendBytes(wire)
+	case len(packets) == 1:
+		client.sendBytes(packets[0])
 	case client.sendCh == nil:
-		client.write(string(extras))
-		client.write(string(wire))
+		for _, packet := range packets {
+			client.write(string(packet))
+		}
 	case !client.closed.Load():
-		client.enqueue(extras, wire)
+		client.enqueue(packets...)
 	}
 }

@@ -206,25 +206,34 @@ type ServerConfig struct {
 	// reuses the same client-side AO2 BB dialog to make it unmissable.
 	// JoinPopupMessage supports multiple lines (a triple-quoted TOML string);
 	// a blank message disables the feature even if JoinPopup is true.
-	JoinPopup            bool     `toml:"join_popup"`
-	JoinPopupMessage     string   `toml:"join_popup_message"`
-	EnableCommunityVote  bool     `toml:"enable_community_vote"`
-	VoteThreshold        int      `toml:"vote_threshold"`
-	VoteThresholdPercent int      `toml:"vote_threshold_percent"`
-	VoteUserCooldown     int      `toml:"vote_user_cooldown"`
-	VoteGlobalCooldown   int      `toml:"vote_global_cooldown"`
-	VoteDuration         int      `toml:"vote_duration"`
-	VoteActions          []string `toml:"vote_actions"`
-	VoteMuteDuration     int      `toml:"vote_mute_duration"`
-	TypingRacePhrases    []string `toml:"typing_race_phrases"`
-	DailyQuote           bool     `toml:"dailyquote"`
-	Icebreaker           bool     `toml:"icebreaker"`
-	BotTextColor         string   `toml:"bot_text_color"`
-	BotIniCharacter      string   `toml:"bot_ini_character"`
-	BotEmote             string   `toml:"bot_emote"`
-	EnableNewspaper      bool     `toml:"enable_newspaper"`
-	NewspaperInterval    string   `toml:"newspaper_interval"`
-	NewspaperSections    []string `toml:"newspaper_sections"`
+	JoinPopup           bool   `toml:"join_popup"`
+	JoinPopupMessage    string `toml:"join_popup_message"`
+	EnableCommunityVote bool   `toml:"enable_community_vote"`
+
+	// Layouts of pairing groups. Ordinary pairs don't need them.
+	EnablePairGroups      bool     `toml:"enable_pair_groups"`
+	PairFollow            bool     `toml:"pair_follow"`
+	PairWide              bool     `toml:"pair_wide"`
+	PairCommentary        bool     `toml:"pair_commentary"`
+	PairGroupSize         int      `toml:"pair_group_size"`
+	PairInvitationSeconds int      `toml:"pair_invitation_seconds"`
+	PairCommentLength     int      `toml:"pair_comment_length"`
+	VoteThreshold         int      `toml:"vote_threshold"`
+	VoteThresholdPercent  int      `toml:"vote_threshold_percent"`
+	VoteUserCooldown      int      `toml:"vote_user_cooldown"`
+	VoteGlobalCooldown    int      `toml:"vote_global_cooldown"`
+	VoteDuration          int      `toml:"vote_duration"`
+	VoteActions           []string `toml:"vote_actions"`
+	VoteMuteDuration      int      `toml:"vote_mute_duration"`
+	TypingRacePhrases     []string `toml:"typing_race_phrases"`
+	DailyQuote            bool     `toml:"dailyquote"`
+	Icebreaker            bool     `toml:"icebreaker"`
+	BotTextColor          string   `toml:"bot_text_color"`
+	BotIniCharacter       string   `toml:"bot_ini_character"`
+	BotEmote              string   `toml:"bot_emote"`
+	EnableNewspaper       bool     `toml:"enable_newspaper"`
+	NewspaperInterval     string   `toml:"newspaper_interval"`
+	NewspaperSections     []string `toml:"newspaper_sections"`
 	// YouTubePlayPrefix, when non-empty and starting with "http", turns on the
 	// /play <youtube-link> integration. The prefix is the URL stem that
 	// clients fetch the downloaded MP3 from (e.g. "https://cdn.example.com/yt/").
@@ -663,6 +672,13 @@ func DefaultConfig() *Config {
 			JoinPopup:                            false,
 			JoinPopupMessage:                     "",
 			EnableCommunityVote:                  false,
+			EnablePairGroups:                     true,
+			PairFollow:                           true,
+			PairWide:                             true,
+			PairCommentary:                       false,
+			PairGroupSize:                        8,
+			PairInvitationSeconds:                60,
+			PairCommentLength:                    120,
 			VoteThreshold:                        3,
 			VoteThresholdPercent:                 66,
 			VoteUserCooldown:                     600,

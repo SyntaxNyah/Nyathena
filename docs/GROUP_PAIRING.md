@@ -75,8 +75,9 @@ partner for FantaCode/legacy clients.
 | disconnect | — | graceful auto-leave (group shrinks) |
 
 Groups are keyed by **player UID** (not char id), so members may switch
-characters without leaving. There is **no size limit**; a group dissolves only
-when fewer than two members remain.
+characters without leaving. A group dissolves only when fewer than two members
+remain. `pair_group_size` limits groups that players form themselves; whoever
+changes area leaves those. See §11 for the admin and the layouts.
 
 ---
 
@@ -182,3 +183,52 @@ treats character slot 0 as a valid partner.
 Note: `paired_order` is live in aolib-go **v2.6.1** (Nyathena) and aolib-ts
 **2.6.1** (LemmyAO, once published to npm — the local `aolib` repo's
 `ts/package.json` is already at 2.6.1).
+
+---
+
+## 11. Admin, layouts and invitations — `PG`, `PGI`, `PGS`
+
+These work on FantaCode and JSON connections alike, and Akashi has the same.
+They are always sent as FantaCode, like `MEX`. `GP` and `additional_chars` stay
+as they are. `enable_pair_groups = false` turns off everything in this section
+and nothing else: ordinary pairs never need it.
+
+`FL` has `pair_groups`, and one name for each layout that is turned on:
+
+| Layout | `FL` | Setting | Shows |
+|---|---|---|---|
+| `together` | | | everybody at their own offset |
+| `follow` | `pair_follow` | `pair_follow` | the speaker in the middle, the others at the same distance as before |
+| `wide` | `pair_wide` | `pair_wide` | everybody at their own position, and the picture moves to the speaker |
+| `commentary` | `pair_commentary` | `pair_commentary` (off by default) | the focused member; the others in a corner, who can speak at the same time |
+
+| Packet | Direction | When |
+|---|---|---|
+| `PG#%` | client → server | once, to get the others |
+| `PG#<layout>#<admin>#<focus>#<member>…#%` | to the members | on every change; without members there is no group |
+| `PGI#<uid>#<name>#<layout>#<members>#<seconds>#%` | to an invited player | `seconds` is 0 when the invitation is over |
+| `PGS#<layout>#<focus>#<speaker>#<member>…#%` | to the area | right before the `MEX` and `MS` of a member |
+
+`admin`, `focus` and `speaker` are UIDs. A member is a JSON object as text, from
+front to back: in `PG` `{"uid":12,"pending":true}`, in `PGS`
+`{"uid":12,"name":"Edgeworth","emote":"normal","pos":"pro","x":20,"y":-5,"flip":false,"look":""}`.
+The speaker only has a `uid`, the rest is in the `MS`. Members whose looks nobody
+knows yet are left out.
+
+A comment is a message in the `commentary` layout whose speaker is not the
+focus. It can have `pair_comment_length` characters and is not recorded in a
+testimony.
+
+Clients that did not ask see an ordinary pair of the speaker and the member who
+spoke before. In `follow` their offsets are moved so that the speaker is in the
+middle, in `commentary` everybody appears alone.
+
+The one who starts a group is its admin, and the member who is there the longest
+takes over. Only the admin can use these and `/pairorder`:
+
+| Command | Behavior |
+|---|---|
+| `/grouppair <uid> [uid ...]` | invites more players |
+| `/pairlayout <layout>` | changes the layout |
+| `/pairfocus <uid>` | gives a member the main stage |
+| `/pairremove <uid>` | takes a member or an invitation out |

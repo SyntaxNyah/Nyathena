@@ -3,6 +3,7 @@ package athena
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 
 	aolib "github.com/AO-Underground/aolib/go/v2"
@@ -60,6 +61,7 @@ func sendGroupState(g *PairGroup) {
 			m.Send(p)
 		}
 	}
+	g.sendGroup()
 }
 
 // pairGroupBlocksForce reports whether c is in a pairing group that force mode
@@ -93,7 +95,7 @@ func startGroupPair(client *Client, args []string, force bool) {
 		if client.refuseIfLeashed() {
 			return
 		}
-		if client.PairGroup() != nil {
+		if g := client.PairGroup(); g != nil && !(pairGroupsOn() && !g.IsForced() && g.isAdmin(client)) {
 			client.SendServerMessage("You are already in a pairing group.")
 			return
 		}
@@ -158,6 +160,10 @@ func startGroupPair(client *Client, args []string, force bool) {
 		invitees = append(invitees, t)
 	}
 
+	if !force && pairGroupsOn() && !inviteToGroup(client, invitees) {
+		return
+	}
+
 	// Force mode pairs only the invitees; consent mode adds the initiator first.
 	members := invitees
 	accepted := make(map[int]bool, len(members))
@@ -175,6 +181,11 @@ func startGroupPair(client *Client, args []string, force bool) {
 		accepted: accepted,
 		groupID:  strconv.Itoa(client.Uid()),
 		forced:   force,
+		admin:    members[0],
+		joined:   []*Client{members[0]},
+	}
+	if force {
+		g.joined = slices.Clone(members)
 	}
 	for _, m := range g.members {
 		m.SetPairGroup(g)
@@ -194,8 +205,40 @@ func startGroupPair(client *Client, args []string, force bool) {
 
 	client.SendServerMessage(fmt.Sprintf("Sent a group pairing request to %d player(s).", len(invitees)))
 	for _, t := range invitees {
-		t.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group with you. Members: %s. Type /accept to accept or /deny to decline.", oocDisplayName(client), g.roster()))
+		g.invite(client, t)
 	}
+	g.sendGroup()
+}
+
+// inviteToGroup adds players to the group that client is the admin of. It
+// reports true when a new group has to be made for them.
+func inviteToGroup(client *Client, invitees []*Client) bool {
+	g := client.PairGroup()
+	size := 1 + len(invitees)
+	if g != nil {
+		g.mu.Lock()
+		size = len(g.members) + len(invitees)
+		g.mu.Unlock()
+	}
+	if size > config.PairGroupSize {
+		client.SendServerMessage(fmt.Sprintf("A pairing group can have at most %d players.", config.PairGroupSize))
+		return false
+	}
+	if g == nil {
+		return true
+	}
+	g.mu.Lock()
+	g.members = append(g.members, invitees...)
+	g.mu.Unlock()
+	for _, t := range invitees {
+		t.SetPairGroup(g)
+	}
+	for _, t := range invitees {
+		g.invite(client, t)
+	}
+	g.sendGroup()
+	client.SendServerMessage(fmt.Sprintf("Sent a group pairing request to %d player(s).", len(invitees)))
+	return false
 }
 
 // cmdGroupPair handles /grouppair.
@@ -284,6 +327,11 @@ func cmdPairOrder(client *Client, args []string, _ string) {
 		member, op = m, args[1]
 	default:
 		client.SendServerMessage("Usage: /pairorder [<uid> <front|back|up|down>]")
+		return
+	}
+
+	if pairGroupsOn() && !g.IsForced() && !g.isAdmin(client) {
+		client.SendServerMessage("Only the admin of your pairing group can do that.")
 		return
 	}
 

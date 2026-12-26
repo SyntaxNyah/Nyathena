@@ -42,6 +42,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -297,6 +298,8 @@ func (l *Leash) rebuildGroup() {
 		groupID:  fmt.Sprintf("leash-%d", master.Uid()),
 		forced:   true,
 		leash:    true,
+		admin:    master,
+		joined:   slices.Clone(members),
 	}
 
 	l.mu.Lock()

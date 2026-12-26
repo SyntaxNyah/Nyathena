@@ -1,0 +1,434 @@
+package athena
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	aolib "github.com/AO-Underground/aolib/go/v2"
+
+	"github.com/MangosArentLiterature/Athena/internal/packetutil"
+)
+
+// Pair group layouts (FL feature "pair_groups", also in Akashi). They say how a
+// group is shown; docs/GROUP_PAIRING.md describes them and the packets:
+//
+//	PG#%                                        a client asks for them
+//	PG#<layout>#<admin>#<focus>#<member>...#%   to the members, on every change
+//	PGI#<uid>#<name>#<layout>#<members>#<seconds>#%   to an invited player
+//	PGS#<layout>#<focus>#<speaker>#<member>...#%      right before an MS and its MEX
+//
+// Like MEX they are always FantaCode, also on a connection that uses JSON.
+// GP and additional_chars stay as they are.
+const (
+	layoutTogether   = "together"
+	layoutFollow     = "follow"
+	layoutCommentary = "commentary"
+	layoutWide       = "wide"
+)
+
+func pairGroupsOn() bool { return config != nil && config.EnablePairGroups }
+
+// pairLayouts returns the layouts that the server has turned on.
+func pairLayouts() []string {
+	layouts := []string{layoutTogether}
+	if !pairGroupsOn() {
+		return layouts
+	}
+	if config.PairFollow {
+		layouts = append(layouts, layoutFollow)
+	}
+	if config.PairCommentary {
+		layouts = append(layouts, layoutCommentary)
+	}
+	if config.PairWide {
+		layouts = append(layouts, layoutWide)
+	}
+	return layouts
+}
+
+// pairFeatures returns what FL says about pair groups.
+func pairFeatures() []string {
+	if !pairGroupsOn() {
+		return nil
+	}
+	features := []string{"pair_groups"}
+	for _, layout := range pairLayouts()[1:] {
+		features = append(features, "pair_"+layout)
+	}
+	return features
+}
+
+// wirePacket returns a FantaCode packet of values that are not encoded yet.
+func wirePacket(header string, values ...string) []byte {
+	var b strings.Builder
+	b.WriteString(header)
+	for _, value := range values {
+		b.WriteString("#" + encode(value))
+	}
+	b.WriteString("#%")
+	return []byte(b.String())
+}
+
+// pairMember is a member in PG and PGS. A pending one has not answered yet.
+type pairMember struct {
+	UID             int  `json:"uid"`
+	Pending         bool `json:"pending,omitempty"`
+	*pairMemberLook      // not for the speaker, who is in the MS
+}
+
+type pairMemberLook struct {
+	Name  string `json:"name"`
+	Emote string `json:"emote"`
+	Pos   string `json:"pos"`
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+	Flip  bool   `json:"flip"`
+	Look  string `json:"look"`
+}
+
+func (m pairMember) text() string {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+// layoutLocked is the layout that counts. It may have been turned off since.
+func (g *PairGroup) layoutLocked() string {
+	if slices.Contains(pairLayouts(), g.layout) {
+		return g.layout
+	}
+	return layoutTogether
+}
+
+// fixRolesLocked gives the roles of somebody who left to the member who is
+// there the longest. joined has only members who accepted.
+func (g *PairGroup) fixRolesLocked() {
+	g.joined = slices.DeleteFunc(g.joined, func(c *Client) bool { return !slices.Contains(g.members, c) })
+	g.spoke = slices.DeleteFunc(g.spoke, func(c *Client) bool { return !slices.Contains(g.members, c) })
+	if len(g.joined) == 0 {
+		return
+	}
+	if !slices.Contains(g.joined, g.admin) {
+		g.admin = g.joined[0]
+	}
+	if !slices.Contains(g.joined, g.focus) {
+		g.focus = g.admin
+	}
+}
+
+// sendGroup sends every member who asked for it the group as it is now.
+func (g *PairGroup) sendGroup() {
+	g.mu.Lock()
+	g.fixRolesLocked()
+	if g.admin == nil {
+		g.mu.Unlock()
+		return
+	}
+	values := []string{g.layoutLocked(), strconv.Itoa(g.admin.Uid()), strconv.Itoa(g.focus.Uid())}
+	for _, m := range g.members {
+		values = append(values, pairMember{UID: m.Uid(), Pending: !g.accepted[m.Uid()]}.text())
+	}
+	joined := slices.Clone(g.joined)
+	g.mu.Unlock()
+	packet := wirePacket("PG", values...)
+	for _, m := range joined {
+		if m.wantsGroups.Load() {
+			m.sendPrebuilt(packet)
+		}
+	}
+}
+
+// sendNoGroup tells a client that it is in no group and has no invitation.
+func sendNoGroup(c *Client) {
+	if c.wantsGroups.Load() {
+		c.sendPrebuilt(wirePacket("PG", "", "-1", "-1"))
+		c.sendPrebuilt(wirePacket("PGI", "-1", "", "", "0", "0"))
+	}
+}
+
+// invite asks a member who has not accepted yet. No answer counts as a no.
+func (g *PairGroup) invite(from, to *Client) {
+	const defaultSeconds = 60
+	seconds := defaultSeconds
+	if config != nil && config.PairInvitationSeconds > 0 {
+		seconds = config.PairInvitationSeconds
+	}
+	g.mu.Lock()
+	layout, size := g.layoutLocked(), len(g.joined)
+	g.mu.Unlock()
+	if to.wantsGroups.Load() {
+		to.sendPrebuilt(wirePacket("PGI", strconv.Itoa(from.Uid()), oocDisplayName(from), layout, strconv.Itoa(size), strconv.Itoa(seconds)))
+	} else {
+		to.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group with you. Members: %s. Type /accept to accept or /deny to decline.", oocDisplayName(from), g.roster()))
+	}
+	uid := to.Uid()
+	time.AfterFunc(time.Duration(seconds)*time.Second, func() {
+		g.mu.Lock()
+		answered := g.accepted[uid]
+		g.mu.Unlock()
+		if !answered && to.PairGroup() == g {
+			g.remove(to, oocDisplayName(to)+" did not answer the pairing group request.")
+		}
+	})
+}
+
+// isAdmin reports whether c decides about the group.
+func (g *PairGroup) isAdmin(c *Client) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.fixRolesLocked()
+	return g.admin == c
+}
+
+// isComment reports whether c speaks from the corner, next to the member who
+// has the main stage.
+func (g *PairGroup) isComment(c *Client) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.fixRolesLocked()
+	return len(g.joined) > 1 && slices.Contains(g.joined, c) && g.layoutLocked() == layoutCommentary && g.focus != c
+}
+
+// refusesComment tells the client when a comment is too long.
+func refusesComment(client *Client, text string) bool {
+	g := client.PairGroup()
+	if g == nil || !g.isComment(client) || utf8.RuneCountInString(text) <= config.PairCommentLength {
+		return false
+	}
+	client.SendServerMessage(fmt.Sprintf("A comment can have at most %d characters.", config.PairCommentLength))
+	return true
+}
+
+// hasSpoken puts c in front of those who spoke before.
+func (g *PairGroup) hasSpoken(c *Client) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.accepted[c.Uid()] {
+		g.spoke = append([]*Client{c}, slices.DeleteFunc(g.spoke, func(other *Client) bool { return other == c })...)
+	}
+}
+
+// looksOf returns how a member looks, nil when nobody knows: they are
+// elsewhere, or have not spoken as this character yet.
+func looksOf(member, speaker *Client) *pairMemberLook {
+	info := member.PairInfo()
+	if member.Area() != speaker.Area() || info.emote == "" || info.charID != member.CharID() {
+		return nil
+	}
+	offset := parseOffset(info.offset)
+	return &pairMemberLook{
+		Name: decode(info.name), Emote: decode(info.emote), Pos: member.Pos(), X: offset.X, Y: offset.Y,
+		Flip: info.flip == "1", Look: info.look,
+	}
+}
+
+// applyPairScene adds the PGS to a message of a group, and picks who is shown
+// next to the speaker for clients that don't know groups.
+func applyPairScene(client *Client, ms *MSToClient) {
+	g := client.PairGroup()
+	if g == nil || !pairGroupsOn() {
+		return
+	}
+	g.mu.Lock()
+	g.fixRolesLocked()
+	layout, focus := g.layoutLocked(), g.focus
+	members, spoke := slices.Clone(g.members), slices.Clone(g.spoke)
+	joined := slices.Clone(g.joined)
+	g.mu.Unlock()
+	if len(joined) < 2 || !slices.Contains(joined, client) {
+		return
+	}
+
+	values := []string{layout, strconv.Itoa(focus.Uid()), strconv.Itoa(client.Uid())}
+	for _, m := range members {
+		if m == client {
+			values = append(values, pairMember{UID: m.Uid()}.text())
+		} else if look := looksOf(m, client); look != nil && slices.Contains(joined, m) {
+			values = append(values, pairMember{UID: m.Uid(), pairMemberLook: look}.text())
+		}
+	}
+	ms.scene = wirePacket("PGS", values...)
+
+	var partner *Client
+	for _, m := range spoke {
+		if m != client && looksOf(m, client) != nil && (layout != layoutWide || m.Pos() == client.Pos()) {
+			partner = m
+			break
+		}
+	}
+	if layout == layoutCommentary {
+		partner = nil
+	}
+	showPartner(ms, partner)
+	if partner != nil && slices.Index(members, partner) < slices.Index(members, client) {
+		ms.PairedCharID += "^1"
+	}
+	if layout == layoutFollow {
+		ms.centred = centredMessage(ms, partner != nil)
+	}
+}
+
+// showPartner fills the pair of an MS. nil shows the speaker alone.
+func showPartner(ms *MSToClient, partner *Client) {
+	if partner == nil {
+		ms.PairedCharID, ms.PairedName, ms.PairedEmote, ms.PairedOffset = "-1", "", "", ""
+		ms.PairedFlip = packetutil.FlipFromWire[0]
+		ms.extras.partnerLook = ""
+		return
+	}
+	info := partner.PairInfo()
+	ms.PairedCharID, ms.PairedName, ms.PairedEmote, ms.PairedOffset = partner.CharIDStr(), info.name, info.emote, info.offset
+	ms.PairedFlip = parsePairFlip(info.flip)
+	ms.extras.partnerLook = info.look
+}
+
+// centredMessage returns the message for clients that cannot move the picture:
+// the speaker goes to the middle, and the partner keeps the distance.
+func centredMessage(ms *MSToClient, hasPartner bool) *MSToClient {
+	centred := *ms
+	centred.centred = nil
+	distance := parseOffset(ms.Offset).X
+	move := func(text string) string {
+		offset := parseOffset(text)
+		return encode(fmt.Sprintf("%d&%d", offset.X-distance, offset.Y))
+	}
+	centred.Offset = move(ms.Offset)
+	if hasPartner {
+		centred.PairedOffset = move(ms.PairedOffset)
+	}
+	return &centred
+}
+
+// wireFor returns a message as this client gets it, when that is not what all
+// the others get.
+func (client *Client) wireFor(ms *MSToClient, wire []byte) []byte {
+	if ms.centred == nil || client.wantsGroups.Load() {
+		return wire
+	}
+	if !client.jsonMode.Load() {
+		return encodeFanta(ms.centred)
+	}
+	if b, err := packetutil.Encode(ms.centred, aolib.WireJSON); err == nil {
+		return b
+	}
+	return wire
+}
+
+// pktPG notes that the client knows pair groups.
+func pktPG(client *Client, _ *aolib.Packet) {
+	client.wantsGroups.Store(true)
+	if g := client.PairGroup(); g != nil {
+		g.sendGroup()
+	}
+}
+
+// leaveGroupOfArea takes a client that moved out of the group of players it
+// left behind. Forced groups and leashes go on across areas.
+func leaveGroupOfArea(client *Client) {
+	g := client.PairGroup()
+	if g == nil || g.IsForced() {
+		return
+	}
+	g.mu.Lock()
+	others := slices.Clone(g.members)
+	g.mu.Unlock()
+	if slices.ContainsFunc(others, func(c *Client) bool { return c.Area() != client.Area() }) {
+		g.remove(client, oocDisplayName(client)+" left the area — the pairing group has been updated.")
+	}
+}
+
+// groupOfAdmin returns the group that client decides about, or tells it why not.
+func groupOfAdmin(client *Client) *PairGroup {
+	g := client.PairGroup()
+	if g == nil {
+		client.SendServerMessage("You are not in a pairing group.")
+		return nil
+	}
+	if !g.isAdmin(client) {
+		client.SendServerMessage("Only the admin of your pairing group can do that.")
+		return nil
+	}
+	return g
+}
+
+// memberOf returns the member with a UID, or tells the client that there is none.
+func (g *PairGroup) memberOf(client *Client, uid string) *Client {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, m := range g.members {
+		if strconv.Itoa(m.Uid()) == uid {
+			return m
+		}
+	}
+	client.SendServerMessage("That player is not in your pairing group.")
+	return nil
+}
+
+func (g *PairGroup) tell(text string) {
+	for _, m := range g.acceptedMembers() {
+		m.SendServerMessage(text)
+	}
+}
+
+// cmdPairLayout handles /pairlayout.
+func cmdPairLayout(client *Client, args []string, _ string) {
+	g := groupOfAdmin(client)
+	if g == nil {
+		return
+	}
+	layout := strings.ToLower(args[0])
+	if !slices.Contains(pairLayouts(), layout) {
+		client.SendServerMessage("The layouts are: " + strings.Join(pairLayouts(), ", ") + ".")
+		return
+	}
+	g.mu.Lock()
+	g.layout = layout
+	g.mu.Unlock()
+	g.sendGroup()
+	g.tell("The pairing group is shown like this now: " + layout + ".")
+}
+
+// cmdPairFocus handles /pairfocus.
+func cmdPairFocus(client *Client, args []string, _ string) {
+	g := groupOfAdmin(client)
+	if g == nil {
+		return
+	}
+	member := g.memberOf(client, args[0])
+	if member == nil {
+		return
+	}
+	g.mu.Lock()
+	joined := slices.Contains(g.joined, member)
+	if joined {
+		g.focus = member
+	}
+	g.mu.Unlock()
+	if !joined {
+		client.SendServerMessage("That player has not accepted yet.")
+		return
+	}
+	g.sendGroup()
+	g.tell(oocDisplayName(member) + " has the main stage now.")
+}
+
+// cmdPairRemove handles /pairremove.
+func cmdPairRemove(client *Client, args []string, _ string) {
+	if client.refuseIfLeashed() {
+		return
+	}
+	g := groupOfAdmin(client)
+	if g == nil {
+		return
+	}
+	if member := g.memberOf(client, args[0]); member != nil {
+		g.remove(member, oocDisplayName(member)+" was removed — the pairing group has been updated.")
+	}
+}

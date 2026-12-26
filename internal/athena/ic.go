@@ -101,6 +101,11 @@ type MSToClient struct {
 
 	// extras go in front of the message as a packet of their own (MEX).
 	extras messageExtras
+	// scene is the PGS that goes in front of both, for a speaker in a group.
+	scene []byte
+	// centred is the message for clients that don't know groups, when the
+	// speaker has to be in the middle.
+	centred *MSToClient
 }
 
 // Header returns the AO2 header "MS".
