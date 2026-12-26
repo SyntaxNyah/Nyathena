@@ -95,6 +95,10 @@ func startGroupPair(client *Client, args []string, force bool) {
 		if client.refuseIfLeashed() {
 			return
 		}
+		if g := client.PairGroup(); g != nil && g.isWantedBack(client, args) {
+			g.accept(client)
+			return
+		}
 		if g := client.PairGroup(); g != nil && !(pairGroupsOn() && !g.IsForced() && g.isAdmin(client)) {
 			client.SendServerMessage("You are already in a pairing group.")
 			return
@@ -208,6 +212,9 @@ func startGroupPair(client *Client, args []string, force bool) {
 		g.invite(client, t)
 	}
 	g.sendGroup()
+	if pairGroupsOn() {
+		acceptIfChosen(client, invitees)
+	}
 }
 
 // inviteToGroup adds players to the group that client is the admin of. It
@@ -238,6 +245,7 @@ func inviteToGroup(client *Client, invitees []*Client) bool {
 	}
 	g.sendGroup()
 	client.SendServerMessage(fmt.Sprintf("Sent a group pairing request to %d player(s).", len(invitees)))
+	acceptIfChosen(client, invitees)
 	return false
 }
 
@@ -295,6 +303,7 @@ func cmdLeaveGroup(client *Client, _ []string, _ string) {
 		client.SendServerMessage("You are not in a pairing group.")
 		return
 	}
+	client.partnerWanted.Store(false)
 	g.remove(client, oocDisplayName(client)+" left — the pairing group has been updated.")
 }
 
@@ -337,6 +346,10 @@ func cmdPairOrder(client *Client, args []string, _ string) {
 
 	if member.PairGroup() != g {
 		client.SendServerMessage("That player is not in your pairing group.")
+		return
+	}
+	if g.isPair() {
+		client.SendServerMessage("With two players, everybody says it for themselves: in front or behind.")
 		return
 	}
 

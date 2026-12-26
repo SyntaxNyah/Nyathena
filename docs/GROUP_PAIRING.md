@@ -190,8 +190,20 @@ Note: `paired_order` is live in aolib-go **v2.6.1** (Nyathena) and aolib-ts
 
 These work on FantaCode and JSON connections alike, and Akashi has the same.
 They are always sent as FantaCode, like `MEX`. `GP` and `additional_chars` stay
-as they are. `enable_pair_groups = false` turns off everything in this section
-and nothing else: ordinary pairs never need it.
+as they are. `enable_pair_groups = false` turns off everything in this section,
+and players pair by character as before.
+
+With it, a pair is a group of two, and players are invited by UID:
+
+- `/pair <uid>` is `/grouppair <uid>`. Asking back whoever invited you is a yes.
+- From a client that sent `PG`, the character of the partner in an `MS` does not
+  count. In a pair it still sends it, because of the order: `4^1` when the
+  speaker stands behind.
+- Other clients name a character with every `MS`. A new choice invites the
+  player with that character in the area, or accepts their invitation. `-1`
+  after a choice leaves the group. Nobody is paired twice by the same choice.
+- Of two players, the speaker says who is in front. `/pairorder` is for more.
+- `/forcepair` and leashes stay as they are.
 
 `FL` has `pair_groups`, and one name for each layout that is turned on:
 

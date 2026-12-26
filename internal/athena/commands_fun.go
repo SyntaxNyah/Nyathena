@@ -66,6 +66,11 @@ func oocDisplayName(c *Client) string {
 // Handles /pair
 
 func cmdPair(client *Client, args []string, _ string) {
+	if pairGroupsOn() {
+		// The one kind of pair that there is.
+		startGroupPair(client, args[:1], false)
+		return
+	}
 	if client.CharID() < 0 {
 		client.SendServerMessage("You have not selected a character.")
 		return
@@ -263,6 +268,7 @@ func cmdUnpair(client *Client, _ []string, _ string) {
 
 	// Leaving a multi-pair group dissolves the whole group (decided behavior).
 	if g := client.PairGroup(); g != nil {
+		client.partnerWanted.Store(false)
 		g.remove(client, oocDisplayName(client)+" left — the pairing group has been updated.")
 		return
 	}

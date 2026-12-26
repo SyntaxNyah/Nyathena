@@ -159,7 +159,7 @@ Multi-pair is formed by OOC commands (`CT` server messages). No new packet.
 
 | command | meaning |
 |---|---|
-| `/pair <uid>` | 2-person pair (the pre-existing baseline) |
+| `/pair <uid>` | 2-person pair; with `enable_pair_groups` a group of two, see GROUP_PAIRING.md §11 |
 | `/triple <uid> <uid>` | invite two players to a 3-way |
 | `/quad <uid> <uid> <uid>` | invite three players to a 4-way |
 | `/quint <uid> <uid> <uid> <uid>` | invite four players to a 5-way |

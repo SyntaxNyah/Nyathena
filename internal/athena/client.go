@@ -624,6 +624,9 @@ type Client struct {
 	queueMu     sync.Mutex
 	// wantsGroups is set when the client asks for pair groups (a PG).
 	wantsGroups atomic.Bool
+	// partnerWanted is set while the character in PairWantedID is also the
+	// answer to an invitation: until the player leaves or declines.
+	partnerWanted atomic.Bool
 	// nextExtras came with a MEX for the next packet. Read loop only.
 	nextExtras messageExtras
 

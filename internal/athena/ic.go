@@ -106,6 +106,8 @@ type MSToClient struct {
 	// centred is the message for clients that don't know groups, when the
 	// speaker has to be in the middle.
 	centred *MSToClient
+	// behind is what the speaker says about a pair: the partner is in front.
+	behind bool
 }
 
 // Header returns the AO2 header "MS".

@@ -991,13 +991,18 @@ func pktIC(client *Client, p *aolib.Packet) {
 	// If force-paired, always sync the wanted CharID to the partner's current
 	// CharID, keeping the pair active even when either player changes character
 	// or position. The helper preserves the client's pair-order suffix.
+	_, order := splitPairedID(ms.PairedCharID)
+	ms.behind = order == 1
 	applyForcePairInjection(client, ms)
+	if pairGroupsOn() && client.ForcePairUID() < 0 {
+		choosePartner(client, ms)
+	}
 
 	// If the client used /pair to set a desired pair but has not selected one via the
 	// in-client pair button (PairedCharID is absent or -1), inject the server-set pair
 	// character ID so the pairing animation activates exactly as if the pair button
 	// had been used.
-	if (ms.PairedCharID == "" || ms.PairedCharID == "-1") && client.PairWantedID() != -1 {
+	if (ms.PairedCharID == "" || ms.PairedCharID == "-1") && client.PairWantedID() != -1 && (!pairGroupsOn() || client.ForcePairUID() >= 0) {
 		ms.PairedCharID = strconv.Itoa(client.PairWantedID())
 	}
 

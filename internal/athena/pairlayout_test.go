@@ -215,6 +215,86 @@ func TestMessageComesWithItsPairGroup(t *testing.T) {
 	want(t, packets(w.bobC, "PGS"), `PGS#follow#11#11#{"uid":11}#%`)
 }
 
+// picks is an MS of an old client that has a character as its partner.
+func picks(text, character, charID, partner string) string {
+	return chat(text, character, charID, partner)
+}
+
+func TestOldClientsInviteByCharacter(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.cleo.receive(picks("one", "Maya", "2", "0"))
+	want(t, packets(w.annaC, "PGI"), "PGI#13#Cleo#together#1#60#%")
+	// The client repeats it with every message.
+	w.cleo.receive(picks("two", "Maya", "2", "0"))
+	want(t, packets(w.annaC, "PGI"))
+	// Asking them back is a yes. What a new client says about characters does not count.
+	cmdPair(w.anna, []string{"13"}, "")
+	w.anna.receive(picks("three", "Phoenix", "0", "1"))
+	packets(w.cleoC, "")
+	w.anna.receive(picks("four", "Phoenix", "0", "2^1"))
+	if got := packets(w.cleoC, "MS#"); len(got) != 1 || !strings.Contains(got[0], "#2^1#Maya#") {
+		t.Errorf("Cleo got %q", got)
+	}
+
+	// Picking nobody ends it.
+	w.cleo.receive(picks("five", "Maya", "2", "-1"))
+	if w.anna.PairGroup() != nil || w.cleo.PairGroup() != nil {
+		t.Error("the pair goes on")
+	}
+
+	// Who has picked them already does not have to answer.
+	cmdGroupPair(w.anna, []string{"13"}, "")
+	w.cleo.receive(picks("six", "Maya", "2", "0"))
+	if g := w.anna.PairGroup(); g == nil || len(g.acceptedMembers()) != 2 {
+		t.Error("no pair")
+	}
+
+	// Somebody else instead.
+	packets(w.bobC, "")
+	w.cleo.receive(picks("seven", "Maya", "2", "1"))
+	want(t, packets(w.bobC, "PGI"), "PGI#13#Cleo#together#1#60#%")
+	if w.anna.PairGroup() != nil {
+		t.Error("the pair before goes on")
+	}
+}
+
+func TestOldChoicesDoNoHarm(t *testing.T) {
+	w := newLayoutWorld(t)
+	w.cleo.receive(picks("one", "Maya", "2", "0"))
+	cmdAccept(w.anna, nil, "")
+	// After leaving they are asked again, although their client still names the partner.
+	cmdLeaveGroup(w.cleo, nil, "")
+	w.cleo.receive(picks("two", "Maya", "2", "0"))
+	if w.cleo.PairGroup() != nil {
+		t.Error("the choice was used again")
+	}
+	cmdGroupPair(w.anna, []string{"13"}, "")
+	if g := w.anna.PairGroup(); g == nil || len(g.acceptedMembers()) != 1 {
+		t.Error("nobody asked Cleo")
+	}
+	cmdAccept(w.cleo, nil, "")
+
+	// A choice from before the group does not end it.
+	w.cleo.SetPairWantedID(-1)
+	w.cleo.receive(picks("three", "Maya", "2", "1"))
+	if g := w.cleo.PairGroup(); g == nil || g != w.anna.PairGroup() {
+		t.Error("the group is over")
+	}
+}
+
+func TestWithoutPairGroupsCharactersArePaired(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.EnablePairGroups = false
+	w.cleo.receive(picks("one", "Maya", "2", "0"))
+	w.anna.receive(picks("two", "Phoenix", "0", "2"))
+	if got := packets(w.cleoC, "MS#"); len(got) != 2 || !strings.Contains(got[1], "#2#Maya#") {
+		t.Errorf("Cleo got %q", got)
+	}
+	if w.anna.PairGroup() != nil {
+		t.Error("there is a group")
+	}
+}
+
 func TestCommentsAreShort(t *testing.T) {
 	w := newLayoutWorld(t)
 	config.PairCommentary = true

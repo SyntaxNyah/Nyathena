@@ -166,7 +166,7 @@ func (g *PairGroup) invite(from, to *Client) {
 	if to.wantsGroups.Load() {
 		to.sendPrebuilt(wirePacket("PGI", strconv.Itoa(from.Uid()), oocDisplayName(from), layout, strconv.Itoa(size), strconv.Itoa(seconds)))
 	} else {
-		to.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group with you. Members: %s. Type /accept to accept or /deny to decline.", oocDisplayName(from), g.roster()))
+		to.SendServerMessage(fmt.Sprintf("%v wants to form a pairing group with you. Members: %s. Choose them as your partner or type /accept to accept, or /deny to decline.", oocDisplayName(from), g.roster()))
 	}
 	uid := to.Uid()
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() {
@@ -245,6 +245,9 @@ func applyPairScene(client *Client, ms *MSToClient) {
 	if len(joined) < 2 || !slices.Contains(joined, client) {
 		return
 	}
+	if g.isPair() {
+		members = speakerOrder(members, client, ms.behind)
+	}
 
 	values := []string{layout, strconv.Itoa(focus.Uid()), strconv.Itoa(client.Uid())}
 	for _, m := range members {
@@ -256,8 +259,9 @@ func applyPairScene(client *Client, ms *MSToClient) {
 	}
 	ms.scene = wirePacket("PGS", values...)
 
+	// The one who spoke last, or else anybody who has spoken before the group.
 	var partner *Client
-	for _, m := range spoke {
+	for _, m := range append(spoke, joined...) {
 		// As in every pair, only somebody at the same position.
 		if m != client && looksOf(m, client) != nil && m.Pos() == client.Pos() {
 			partner = m
@@ -273,6 +277,85 @@ func applyPairScene(client *Client, ms *MSToClient) {
 	}
 	if layout == layoutFollow {
 		ms.centred = centredMessage(ms, partner != nil)
+	}
+}
+
+// isPair reports whether these are two players who chose each other. The one
+// who speaks says who of them is in front, as with every client of AO2.
+func (g *PairGroup) isPair() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return pairGroupsOn() && !g.forced && len(g.members) == 2
+}
+
+func speakerOrder(pair []*Client, speaker *Client, behind bool) []*Client {
+	if (pair[0] == speaker) == behind {
+		return []*Client{pair[1], pair[0]}
+	}
+	return pair
+}
+
+// isWantedBack reports whether client was invited to the group and now asks
+// the one who invited them, so both want the same.
+func (g *PairGroup) isWantedBack(client *Client, uids []string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return pairGroupsOn() && !g.accepted[client.Uid()] && g.admin != nil && len(uids) == 1 && uids[0] == strconv.Itoa(g.admin.Uid())
+}
+
+// acceptIfChosen accepts for the players whose old client has from as the
+// partner already.
+func acceptIfChosen(from *Client, invited []*Client) {
+	for _, c := range invited {
+		if g := c.PairGroup(); g != nil && c.partnerWanted.Load() && c.PairWantedID() == from.CharID() {
+			g.accept(c)
+		}
+	}
+}
+
+// playerAs returns the player with a character in the area of client.
+func playerAs(char int, client *Client) *Client {
+	var found *Client
+	if char >= 0 {
+		clients.ForEach(func(c *Client) {
+			if found == nil && c != client && c.CharID() == char && c.Area() == client.Area() {
+				found = c
+			}
+		})
+	}
+	return found
+}
+
+// choosePartner takes the partner out of the message of an old client, which
+// names a character, or -1, every time. A new choice invites the player with
+// that character, and no choice ends the pair. Other clients invite players.
+func choosePartner(client *Client, ms *MSToClient) {
+	char := -1
+	if ms.PairedCharID != "" {
+		char, _ = splitPairedID(ms.PairedCharID)
+	}
+	showPartner(ms, nil)
+	if client.wantsGroups.Load() || char == client.PairWantedID() {
+		return
+	}
+	hadChosen := client.PairWantedID() >= 0
+	// Without that player it counts as no choice, until they are there.
+	partner := playerAs(char, client)
+	if partner == nil {
+		char = -1
+	}
+	client.SetPairWantedID(char)
+
+	if g := client.PairGroup(); g != nil && slices.Contains(g.acceptedMembers(), client) {
+		// The client may have had that choice since before the group.
+		if g.IsForced() || !hadChosen || (partner != nil && partner.PairGroup() == g) {
+			return
+		}
+		g.remove(client, oocDisplayName(client)+" left — the pairing group has been updated.")
+	}
+	client.partnerWanted.Store(partner != nil)
+	if partner != nil {
+		startGroupPair(client, []string{strconv.Itoa(partner.Uid())}, false)
 	}
 }
 

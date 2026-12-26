@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -532,6 +533,11 @@ func lovePotionOnIC(speaker *Client) {
 			lovePotionsArmed.Add(-1)
 		}
 
+		if pairGroupsOn() {
+			c.SendServerMessage("💘 Your love potion kicks in!")
+			startGroupPair(c, []string{strconv.Itoa(speaker.Uid())}, false)
+			return
+		}
 		c.SetPairWantedID(speaker.CharID())
 		if speaker.PairWantedID() == c.CharID() {
 			c.SetForcePairUID(speaker.Uid())

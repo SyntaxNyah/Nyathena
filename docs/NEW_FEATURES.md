@@ -612,6 +612,10 @@ A new pairing system that allows users to create persistent pairings with other 
 
 ### Commands
 
+With `enable_pair_groups` (the default) `/pair` starts a pair group of two
+instead, which ends when somebody leaves the area. See GROUP_PAIRING.md §11.
+The rest of this section is about servers without it.
+
 **Pair with Another Player:**
 ```
 /pair <uid>

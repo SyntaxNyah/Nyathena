@@ -298,6 +298,7 @@ func cmdDeny(client *Client, _ []string, _ string) {
 		client.SendServerMessage("You have no pending pairing group request.")
 		return
 	}
+	client.partnerWanted.Store(false)
 	g.remove(client, oocDisplayName(client)+" declined — the pairing group has been updated.")
 }
 
@@ -323,6 +324,9 @@ func applyPairGroupInjection(client *Client, ms *MSToClient) {
 	accepted := g.acceptedMembers()
 	if len(accepted) < 2 {
 		return
+	}
+	if g.isPair() {
+		accepted = speakerOrder(accepted, client, ms.behind)
 	}
 	// The speaker must be an accepted member for their message to render the
 	// group (a pending invitee has not joined yet).
