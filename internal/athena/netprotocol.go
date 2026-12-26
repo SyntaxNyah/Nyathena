@@ -1307,6 +1307,9 @@ func pktIC(client *Client, p *aolib.Packet) {
 		if !broadcastSpoofedIC(client, ms) {
 			broadcastToAreaFromOnce(client.Ipid(), senderBypassesIgnore(client.Perms()), client.Area(), ms)
 		}
+		if !isComment {
+			client.Area().SetOnStage(client.Uid())
+		}
 	}
 	// WebAO iniedit sync. The MS above made the speaker's client load the
 	// forced folder's char.ini into its valid slot, but WebAO's MS path does

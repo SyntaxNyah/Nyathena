@@ -251,6 +251,7 @@ func botSendIC(room *area.Area, txt, sprite, showname string, opts botOptions) {
 		if i > 0 {
 			time.Sleep(botPace)
 		}
+		room.SetOnStage(-1)
 		broadcastToArea(room, &MSToClient{
 			DeskModifier: aolib.DeskModifierShown, Character: encode(sprite), Emote: encode(opts.Emote),
 			Message: encode(part), Side: aolib.SideWit, EmoteModifier: aolib.EmoteModifierNoPreanim,

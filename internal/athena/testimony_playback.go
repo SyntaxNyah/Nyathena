@@ -39,6 +39,7 @@ func parseTestimonyNav(msg string) (dir, id string, ok bool) {
 // char id; the playback form drops it to -1 so no client mistakes the replay
 // for the echo of its own message and clears the player's input.
 func broadcastTestimonyStatement(a *area.Area) {
+	a.SetOnStage(-1)
 	broadcastToArea(a, ParseMSToClientString(a.CurrentTstPlaybackStatement()))
 }
 

@@ -125,6 +125,7 @@ type Area struct {
 	bufCap              int // safety cap on retained report lines; <= 0 means unlimited (bounded only by reportBufferWindow)
 	cms                 map[int]struct{}
 	last_msg            int
+	onStage             int // uid of whoever is seen on the main stage, -1 when it is no player
 	evi_mode            EvidenceMode
 	status              Status
 	lock                Lock
@@ -276,6 +277,7 @@ func NewArea(data AreaData, charlen int, bufsize int, evi_mode EvidenceMode) *Ar
 		prohp:               10,
 		bufCap:              bufsize,
 		last_msg:            -1,
+		onStage:             -1,
 		evi_mode:            evi_mode,
 		description:         data.Description,
 		cms:                 make(map[int]struct{}),
@@ -675,6 +677,21 @@ func (a *Area) SetLastSpeaker(char int) {
 	a.mu.Unlock()
 }
 
+// OnStage returns the uid of the player whose message is seen on the main stage,
+// or -1.
+func (a *Area) OnStage() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.onStage
+}
+
+// SetOnStage sets whose message is seen on the main stage, -1 for no player.
+func (a *Area) SetOnStage(uid int) {
+	a.mu.Lock()
+	a.onStage = uid
+	a.mu.Unlock()
+}
+
 // Background returns the area's current background.
 func (a *Area) Background() string {
 	a.mu.Lock()
@@ -911,6 +928,7 @@ func (a *Area) Reset() {
 	a.adminLocked = false
 	a.cms = make(map[int]struct{})
 	a.last_msg = -1
+	a.onStage = -1
 	a.defhp = 10
 	a.prohp = 10
 	a.evi_mode = a.defaults.evi_mode

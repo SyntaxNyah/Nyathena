@@ -18,7 +18,7 @@ import (
 // group is shown; docs/GROUP_PAIRING.md describes them and the packets:
 //
 //	PG#%                                        a client asks for them
-//	PGP#<offset>#<flip>#%                       where a member stands now, as in an MS
+//	PGP#<offset>#<flip>#%                       where a member will stand, as in an MS
 //	PG#<layout>#<admin>#<focus>#<name>#<member>...#%   to the members, on every change
 //	PGI#<uid>#<name>#<layout>#<members>#<seconds>#<group>#%   to an invited player
 //	PGS#<layout>#<focus>#<speaker>#<member>...#%      right before an MS and its MEX
@@ -149,8 +149,8 @@ func (g *PairGroup) sendGroup() {
 		member := groupMember{UID: m.Uid(), Pending: !slices.Contains(joined, m)}
 		if !member.Pending {
 			info := m.PairInfo()
-			offset := parseOffset(info.offset)
-			member.X, member.Y, member.Flip = offset.X, offset.Y, info.flip == "1"
+			offset := parseOffset(info.nextOffset)
+			member.X, member.Y, member.Flip = offset.X, offset.Y, info.nextFlip == "1"
 		}
 		values = append(values, jsonText(member))
 	}
@@ -208,13 +208,14 @@ func (g *PairGroup) isAdmin(c *Client) bool {
 	return g.admin == c
 }
 
-// isComment reports whether c speaks from the corner, next to the member who
-// has the main stage.
+// isComment reports whether c speaks from the corner, next to the focused
+// member. That one has to be on the main stage: nobody comments on others.
 func (g *PairGroup) isComment(c *Client) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.fixRolesLocked()
-	return len(g.joined) > 1 && slices.Contains(g.joined, c) && g.layoutLocked() == layoutCommentary && g.focus != c
+	return len(g.joined) > 1 && slices.Contains(g.joined, c) && g.layoutLocked() == layoutCommentary &&
+		g.focus != c && c.Area().OnStage() == g.focus.Uid()
 }
 
 // refusesComment tells the client when a comment is too long.
@@ -265,6 +266,9 @@ func applyPairScene(client *Client, ms *MSToClient) {
 	g.mu.Unlock()
 	if len(joined) < 2 || !slices.Contains(joined, client) {
 		return
+	}
+	if layout == layoutCommentary && !g.isComment(client) {
+		focus = client // who has the main stage for this message
 	}
 	if g.isPair() {
 		members = speakerOrder(members, client, ms.behind)
@@ -434,8 +438,8 @@ func pktPG(client *Client, _ *aolib.Packet) {
 	}
 }
 
-// pktPGP is where a member stands from now on, also in the messages of the
-// others. It says the same as an MS, without a message.
+// pktPGP is where a member will stand with their next message. Only the
+// previews of the group show it: the stage stays as it is until then.
 func pktPGP(client *Client, p *aolib.Packet) {
 	const farthest = 100
 	g := client.PairGroup()
@@ -449,14 +453,14 @@ func pktPGP(client *Client, p *aolib.Packet) {
 		flip = "1"
 	}
 	before := client.PairInfo()
-	client.SetPairPlace(flip, fmt.Sprintf("%d<and>%d", x, y))
+	client.SetNextPairPlace(flip, fmt.Sprintf("%d<and>%d", x, y))
 	g.sendIfMoved(client, before)
 }
 
-// sendIfMoved sends the group again when c stands elsewhere than before.
+// sendIfMoved sends the group again when c will stand elsewhere than before.
 func (g *PairGroup) sendIfMoved(c *Client, before ClientPairInfo) {
 	now := c.PairInfo()
-	if parseOffset(now.offset) != parseOffset(before.offset) || (now.flip == "1") != (before.flip == "1") {
+	if parseOffset(now.nextOffset) != parseOffset(before.nextOffset) || (now.nextFlip == "1") != (before.nextFlip == "1") {
 		g.sendGroup()
 	}
 }

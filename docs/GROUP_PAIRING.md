@@ -220,7 +220,7 @@ the speaker, as in every pair.
 | Packet | Direction | When |
 |---|---|---|
 | `PG#%` | client → server | once, to get the others |
-| `PGP#<offset>#<flip>#%` | client → server | when a member moves without speaking; both are as in an `MS` |
+| `PGP#<offset>#<flip>#%` | client → server | where a member will stand with their next message, for the previews of the others; both are as in an `MS` |
 | `PG#<layout>#<admin>#<focus>#<name>#<member>…#%` | to the members | on every change; without members there is no group |
 | `PGI#<uid>#<name>#<layout>#<members>#<seconds>#<group>#%` | to an invited player | `seconds` is 0 when the invitation is over; `group` is the name of the group |
 | `PGS#<layout>#<focus>#<speaker>#<member>…#%` | to the area | right before the `MEX` and `MS` of a member |
@@ -229,11 +229,14 @@ the speaker, as in every pair.
 front to back: in `PG` `{"uid":12,"x":20,"y":-5,"flip":true,"pending":true}`, where
 everything but the `uid` can be missing, in `PGS`
 `{"uid":12,"name":"Edgeworth","emote":"normal","pos":"pro","x":20,"y":-5,"flip":false,"look":""}`.
-The speaker only has a `uid`, the rest is in the `MS`. Members whose looks nobody
+The places in `PG` are those of the next messages, the ones in `PGS` those of the
+last. The speaker only has a `uid`, the rest is in the `MS`. Members whose looks nobody
 knows yet are left out.
 
 A comment is a message in the `commentary` layout whose speaker is not the
-focus. It can have `pair_comment_length` characters and is not recorded in a
+focus, while the message of the focus is the last one on the main stage. When
+somebody else spoke last, members speak as usual, and the `focus` of their `PGS`
+is the speaker. A comment can have `pair_comment_length` characters and is not recorded in a
 testimony.
 
 Clients that did not ask see an ordinary pair of the speaker and the member who

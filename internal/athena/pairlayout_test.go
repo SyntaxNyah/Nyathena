@@ -221,7 +221,7 @@ func TestAPairGroupIsNamedBeforeTheInvitation(t *testing.T) {
 func TestTheOthersSeeWhereAMemberStands(t *testing.T) {
 	w := newLayoutWorld(t)
 	w.anna.receive("PGP#20<and>-5#1#")
-	if got := w.anna.PairInfo().offset; got != "" {
+	if got := w.anna.PairInfo().nextOffset; got != "" {
 		t.Errorf("alone, Anna moved to %q", got)
 	}
 	w.group(t)
@@ -232,6 +232,19 @@ func TestTheOthersSeeWhereAMemberStands(t *testing.T) {
 	want(t, packets(w.bobC, "PG#"))
 	w.anna.receive("PGP#x#0#")
 	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12}#{"uid":13}#%`)
+
+	// On the stage she is where she last spoke.
+	w.anna.receive(line("one", "Phoenix", "0", "30"))
+	w.anna.receive("PGP#-40<and>0#1#")
+	packets(w.cleoC, "")
+	packets(w.bobC, "")
+	w.bob.receive(line("two", "Edgeworth", "1", "0"))
+	if got := packets(w.bobC, "PGS#"); len(got) != 1 || !strings.Contains(got[0], `"x":30,"y":0,"flip":false`) {
+		t.Errorf("Bob got %q", got)
+	}
+	if got := packets(w.cleoC, "MS#"); len(got) != 1 || !strings.Contains(got[0], "#Phoenix#normal#0<and>0#30<and>0#") {
+		t.Errorf("Cleo got %q", got)
+	}
 }
 
 func TestMessageComesWithItsPairGroup(t *testing.T) {
@@ -369,14 +382,44 @@ func TestCommentsAreShort(t *testing.T) {
 	config.PairCommentary = true
 	w.group(t)
 	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	w.anna.receive(line("as long as it has to be", "Phoenix", "0", "0"))
 	packets(w.annaC, "")
 	w.bob.receive(line("far too long for a comment", "Edgeworth", "1", "0"))
 	want(t, packets(w.annaC, "MS#"))
 	w.bob.receive(line("short", "Edgeworth", "1", "0"))
-	w.anna.receive(line("as long as it has to be", "Phoenix", "0", "0"))
-	if got := packets(w.annaC, "PGS#commentary#11#"); len(got) != 2 {
+	if got := packets(w.annaC, "PGS#commentary#11#12#"); len(got) != 1 {
 		t.Errorf("Anna got %q", got)
 	}
+}
+
+func TestOnlyTheFocusIsCommentedOn(t *testing.T) {
+	w := newLayoutWorld(t)
+	config.PairCommentary = true
+	cmdGroupPair(w.anna, []string{"12"}, "")
+	cmdAccept(w.bob, nil, "")
+	cmdPairLayout(w.anna, []string{"commentary"}, "")
+	// scene says something, and checks who has the stage and who speaks.
+	scene := func(c *Client, text, character, char, want string) {
+		t.Helper()
+		packets(w.annaC, "")
+		c.receive(line(text, character, char, "0"))
+		if got := packets(w.annaC, "PGS#"); len(got) != 1 || !strings.HasPrefix(got[0], want) {
+			t.Errorf("%q: Anna got %q, want %q", text, got, want)
+		}
+	}
+	// Nobody is on the stage yet.
+	scene(w.bob, "one that is long", "Edgeworth", "1", "PGS#commentary#12#12#")
+	scene(w.anna, "two", "Phoenix", "0", "PGS#commentary#11#11#")
+	scene(w.bob, "three", "Edgeworth", "1", "PGS#commentary#11#12#")
+	scene(w.bob, "four", "Edgeworth", "1", "PGS#commentary#11#12#")
+	// Cleo is a stranger.
+	w.cleo.receive(line("five", "Maya", "2", "0"))
+	if got := packets(w.annaC, "MS#"); len(got) != 1 {
+		t.Fatalf("Cleo was not heard: %q", got)
+	}
+	scene(w.bob, "six that is long", "Edgeworth", "1", "PGS#commentary#12#12#")
+	scene(w.anna, "seven", "Phoenix", "0", "PGS#commentary#11#11#")
+	scene(w.bob, "eight", "Edgeworth", "1", "PGS#commentary#11#12#")
 }
 
 func TestLeavingTheAreaLeavesThePairGroup(t *testing.T) {

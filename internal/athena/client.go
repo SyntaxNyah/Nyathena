@@ -362,6 +362,10 @@ type ClientPairInfo struct {
 	look      string // what the last message brought with a MEX
 	charID    int    // who they were then
 	wanted_id int
+	// Where they stand in the preview of their group. Until they speak from
+	// there, nobody sees it on the stage.
+	nextFlip   string
+	nextOffset string
 }
 
 // emergencyBypassWindow is how long a moderator has to confirm an emergency
@@ -1887,13 +1891,14 @@ func (client *Client) SetPairInfo(name string, emote string, flip string, offset
 	client.mu.Lock()
 	client.pair.name, client.pair.emote, client.pair.flip, client.pair.offset, client.pair.look = name, emote, flip, offset, look
 	client.pair.charID = client.char
+	client.pair.nextFlip, client.pair.nextOffset = flip, offset
 	client.mu.Unlock()
 }
 
-// SetPairPlace updates where a client stands, and leaves the rest of its looks.
-func (client *Client) SetPairPlace(flip string, offset string) {
+// SetNextPairPlace updates where a client will stand with its next message.
+func (client *Client) SetNextPairPlace(flip string, offset string) {
 	client.mu.Lock()
-	client.pair.flip, client.pair.offset = flip, offset
+	client.pair.nextFlip, client.pair.nextOffset = flip, offset
 	client.mu.Unlock()
 }
 
