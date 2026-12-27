@@ -1067,8 +1067,8 @@ automod_enabled = false
 #
 #   word | tier | mode
 #
-# e.g. "tranny | nuke" (destroy the message and ban outright, no matter what
-# automod_action says) or "rape | severe | word" (matches the whole word
+# e.g. "examppleword" | nuke" (destroy the message and ban outright, no matter what
+# automod_action says) or "exampleword" | severe | word" (matches the whole word
 # "rape" and its stem-preserving inflections, without also matching inside
 # "therapeutic" the way plain substring matching would, which is why that
 # entry needs "word" mode to load at all). See banned_words.txt itself for
