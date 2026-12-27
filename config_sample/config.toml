@@ -983,7 +983,9 @@ new_ipid_modcall_cooldown_normal = 0
 # of the calling area's recent chat logs (up to the area's 24-hour log
 # buffer) to the modcall webhook and saves it under the logs folder; people
 # were abusing that by opening a throwaway connection, modcalling and leaving
-# again just to pull that log dump off the webhook.
+# again, which turns a modcall into an unreasonable privacy violation: the
+# whole log buffer gets handed over for basically zero reason from a brand
+# new player.
 #
 # While it is on, a modcall from an IPID younger than
 # new_ipid_modcall_min_age_hours hours only sends the last
