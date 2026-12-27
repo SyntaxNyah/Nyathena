@@ -981,8 +981,8 @@ new_ipid_modcall_cooldown_normal = 0
 # This limit exists to stop people from modcall spamming just to invade
 # players' privacy through the modcall webhook. Every modcall sends a report
 # of the calling area's recent chat logs (up to the area's 24-hour log
-# buffer) to the modcall webhook and saves it under the logs folder; people
-# were abusing that by opening a throwaway connection, modcalling and leaving
+# buffer) to the modcall webhook and saves it under the logs folder if enabled. Default just sends it to the webhook.
+# Bad actors were abusing that by opening a throwaway connection, modcalling and leaving
 # again, which turns a modcall into an unreasonable privacy violation: the
 # whole log buffer gets handed over for basically zero reason from a brand
 # new player.
