@@ -576,6 +576,30 @@ func (a *Area) Buffer() []string {
 	return out
 }
 
+// BufferSince returns every line in the area's report buffer that was recorded
+// at or after cutoff, oldest first. A zero cutoff returns the whole buffer.
+// Backs the shortened /modcall report a young IPID gets (see
+// new_ipid_modcall_buffer_hours): the young caller's report only carries the
+// log window since cutoff, never the full 24-hour buffer.
+func (a *Area) BufferSince(cutoff time.Time) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	// Entries are appended in chronological order and pruned from the front,
+	// so everything before cutoff is a prefix.
+	start := 0
+	for start < len(a.buffer) && a.buffer[start].at.Before(cutoff) {
+		start++
+	}
+	if start >= len(a.buffer) {
+		return nil
+	}
+	out := make([]string, len(a.buffer)-start)
+	for i, e := range a.buffer[start:] {
+		out[i] = e.text
+	}
+	return out
+}
+
 // CMs returns a slice of UID values for all CMs in the area.
 func (a *Area) CMs() []int {
 	a.mu.Lock()

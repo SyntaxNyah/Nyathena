@@ -128,6 +128,9 @@ Every TOML load (`config.toml`, `areas.toml`, `roles.toml`) goes through `decode
 | `new_ipid_ooc_cooldown` | `10` | Seconds new IPIDs wait before OOC |
 | `new_ipid_ic_cooldown` | `10` | Seconds new IPIDs wait before speaking IC (checked after rate-limit/censor, so a flood during the wait still gets judged — see "Repeat-Offender Autoban" below) |
 | `new_ipid_modcall_cooldown` | `60` | Seconds new IPIDs wait before modcall |
+| `new_ipid_modcall_log_limit` | `true` | Stop modcall spamming used to invade players' privacy through the modcall webhook: modcalls from IPIDs younger than `new_ipid_modcall_min_age_hours` send only a limited log buffer |
+| `new_ipid_modcall_min_age_hours` | `10` | Hours an IPID has to be seen before its modcalls send the full 24h log buffer (0 = no age check) |
+| `new_ipid_modcall_buffer_hours` | `1` | Hours of area log buffer a modcall from a younger IPID sends (values below 1 fall back to 1) |
 | `modcall_cooldown` | `0` | Seconds between modcalls per user |
 | `automod_enabled` | `false` | Enable AutoMod banned-word enforcement |
 | `automod_wordlist` | `"banned_words.txt"` | Path to banned-words file |

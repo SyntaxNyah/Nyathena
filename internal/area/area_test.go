@@ -388,3 +388,51 @@ func TestReportBufferSafetyCap(t *testing.T) {
 		t.Errorf("Buffer() = %v, want [second third]", got)
 	}
 }
+
+// TestReportBufferSinceFiltersByCutoff verifies BufferSince only returns the
+// lines recorded at or after the cutoff, oldest first -- the filter behind the
+// shortened modcall report a young IPID gets (new_ipid_modcall_buffer_hours).
+func TestReportBufferSinceFiltersByCutoff(t *testing.T) {
+	a := NewArea(AreaData{Name: "Young Caller Courtroom"}, 5, 0, EviAny)
+	now := time.Now()
+	a.buffer = append(a.buffer,
+		reportLine{text: "old", at: now.Add(-2 * time.Hour)},
+		reportLine{text: "boundary", at: now.Add(-1 * time.Hour)},
+		reportLine{text: "recent", at: now.Add(-30 * time.Minute)},
+	)
+
+	got := a.BufferSince(now.Add(-1 * time.Hour))
+	if len(got) != 2 || got[0] != "boundary" || got[1] != "recent" {
+		t.Fatalf("BufferSince(1h ago) = %v, want [boundary recent] (a line exactly at the cutoff stays)", got)
+	}
+}
+
+// TestReportBufferSinceExcludesEverythingOlder verifies BufferSince returns
+// nothing when every buffered line predates the cutoff, so a young IPID's
+// modcall cannot leak older log lines through its report.
+func TestReportBufferSinceExcludesEverythingOlder(t *testing.T) {
+	a := NewArea(AreaData{Name: "Young Caller Courtroom"}, 5, 0, EviAny)
+	now := time.Now()
+	a.buffer = append(a.buffer,
+		reportLine{text: "older", at: now.Add(-3 * time.Hour)},
+		reportLine{text: "old", at: now.Add(-90 * time.Minute)},
+	)
+
+	if got := a.BufferSince(now.Add(-1 * time.Hour)); len(got) != 0 {
+		t.Errorf("BufferSince(1h ago) = %v, want no lines", got)
+	}
+}
+
+// TestReportBufferSinceZeroCutoffReturnsWholeBuffer verifies a zero cutoff
+// (the "no limit" value newIPIDModcallBufferCutoff returns for older and
+// unknown IPIDs) leaves the full buffer intact.
+func TestReportBufferSinceZeroCutoffReturnsWholeBuffer(t *testing.T) {
+	a := NewArea(AreaData{Name: "Regular Caller Courtroom"}, 5, 0, EviAny)
+	a.UpdateBuffer("first")
+	a.UpdateBuffer("second")
+
+	got := a.BufferSince(time.Time{})
+	if len(got) != 2 || got[0] != "first" || got[1] != "second" {
+		t.Errorf("BufferSince(zero) = %v, want [first second]", got)
+	}
+}

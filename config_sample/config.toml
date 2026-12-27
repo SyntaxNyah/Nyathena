@@ -977,6 +977,43 @@ new_ipid_ooc_cooldown_normal = 0
 new_ipid_ic_cooldown_normal = 0
 new_ipid_modcall_cooldown_normal = 0
 
+# --- New IPID modcall log limit ---------------------------------------------
+# This limit exists to stop people from modcall spamming just to invade
+# players' privacy through the modcall webhook. Every modcall sends a report
+# of the calling area's recent chat logs (up to the area's 24-hour log
+# buffer) to the modcall webhook and saves it under the logs folder; people
+# were abusing that by opening a throwaway connection, modcalling and leaving
+# again just to pull that log dump off the webhook.
+#
+# While it is on, a modcall from an IPID younger than
+# new_ipid_modcall_min_age_hours hours only sends the last
+# new_ipid_modcall_buffer_hours hours of the calling area's logs in its
+# modcall report instead of the full 24-hour buffer. Older IPIDs (and IPIDs
+# already known from a previous server session) still send the full buffer,
+# so regulars are unaffected.
+#
+# Set to false to disable. Default: true
+new_ipid_modcall_log_limit = true
+
+# How old an IPID has to be (in hours) before its modcalls send the full area
+# log buffer. IPIDs younger than this are the throwaway connections this
+# setting is aimed at: they can still modcall, but only send a
+# new_ipid_modcall_buffer_hours log buffer, so a fresh connection cannot
+# modcall-spam to pull the area's full 24-hour log dump into the modcall
+# webhook and invade players' privacy.
+# Set to 0 to disable the age check (no modcall is limited).
+# Default: 10 hours
+new_ipid_modcall_min_age_hours = 10
+
+# How many hours of the area's log buffer a modcall from an IPID younger than
+# new_ipid_modcall_min_age_hours sends. This is the reduced buffer young
+# IPIDs get: enough context for a moderator to judge a genuine newcomer's
+# modcall, without handing a throwaway connection more of the area's chat
+# logs to harvest through the modcall webhook.
+# Values below 1 fall back to 1 hour.
+# Default: 1 hour
+new_ipid_modcall_buffer_hours = 1
+
 # Global new-IP rate limit: Maximum number of distinct new IPs (IPIDs that have never
 # connected to this server session before) that can be accepted within the time window below.
 # When this limit is reached, connections from additional unknown IPs are immediately closed

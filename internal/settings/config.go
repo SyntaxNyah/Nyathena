@@ -142,6 +142,9 @@ type ServerConfig struct {
 	NewIPIDICCooldownNormal              int     `toml:"new_ipid_ic_cooldown_normal"`
 	NewIPIDModcallCooldown               int     `toml:"new_ipid_modcall_cooldown"`
 	NewIPIDModcallCooldownNormal         int     `toml:"new_ipid_modcall_cooldown_normal"`
+	NewIPIDModcallLogLimit               bool    `toml:"new_ipid_modcall_log_limit"`
+	NewIPIDModcallMinAgeHours            int     `toml:"new_ipid_modcall_min_age_hours"`
+	NewIPIDModcallBufferHours            int     `toml:"new_ipid_modcall_buffer_hours"`
 	GlobalNewIPRateLimit                 int     `toml:"global_new_ip_rate_limit"`
 	GlobalNewIPRateLimitWindow           int     `toml:"global_new_ip_rate_limit_window"`
 	IPRetentionDays                      int     `toml:"ip_retention_days"`
@@ -630,6 +633,9 @@ func DefaultConfig() *Config {
 			NewIPIDOOCCooldown:                   10,
 			NewIPIDICCooldown:                    10,
 			NewIPIDModcallCooldown:               60,
+			NewIPIDModcallLogLimit:               true,
+			NewIPIDModcallMinAgeHours:            10,
+			NewIPIDModcallBufferHours:            1,
 			GlobalNewIPRateLimit:                 5,
 			GlobalNewIPRateLimitWindow:           10,
 			IPRetentionDays:                      0,

@@ -1962,7 +1962,10 @@ func pktModcall(client *Client, p *aolib.Packet) {
 	}
 	reportArea := logTargetArea(client.Area())
 	if reportArea != nil {
-		logger.WriteReport(reportArea.Name(), reportArea.Buffer())
+		// A modcall from a young IPID only carries the last
+		// new_ipid_modcall_buffer_hours of logs; see
+		// newIPIDModcallBufferCutoff.
+		logger.WriteReport(reportArea.Name(), reportArea.BufferSince(newIPIDModcallBufferCutoff(client.Ipid())))
 	}
 }
 

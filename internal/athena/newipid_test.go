@@ -322,3 +322,173 @@ func TestNewIPIDUnseenIsNotBlocked(t *testing.T) {
 		t.Errorf("Unseen IPID was blocked from modcall unexpectedly")
 	}
 }
+
+// TestNewIPIDModcallLogLimitCutoffForYoungIPID verifies a brand-new IPID --
+// the throwaway connection the modcall log limit exists to stop from modcall
+// spamming to invade players' privacy through the modcall webhook -- gets a
+// cutoff new_ipid_modcall_buffer_hours ago under the default config (limit
+// on, 10-hour age threshold, 1-hour buffer).
+func TestNewIPIDModcallLogLimitCutoffForYoungIPID(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitYoung"
+	recordIPFirstSeen(ipid)
+
+	cutoff := newIPIDModcallBufferCutoff(ipid)
+	if cutoff.IsZero() {
+		t.Fatal("brand-new IPID got no cutoff; its modcall would carry the full 24-hour log buffer")
+	}
+	want := time.Now().Add(-1 * time.Hour)
+	if cutoff.Before(want.Add(-5*time.Second)) || cutoff.After(want.Add(5*time.Second)) {
+		t.Errorf("cutoff = %v, want about 1 hour ago (%v)", cutoff, want)
+	}
+}
+
+// TestNewIPIDModcallLogLimitDisabled verifies the on/off switch: with
+// new_ipid_modcall_log_limit off, a brand-new IPID gets no cutoff and its
+// modcall carries the full buffer.
+func TestNewIPIDModcallLogLimitDisabled(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+	config.NewIPIDModcallLogLimit = false
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitDisabled"
+	recordIPFirstSeen(ipid)
+
+	if cutoff := newIPIDModcallBufferCutoff(ipid); !cutoff.IsZero() {
+		t.Errorf("new IPID got cutoff %v while new_ipid_modcall_log_limit is off, want zero", cutoff)
+	}
+}
+
+// TestNewIPIDModcallLogLimitAgeThreshold verifies how old an IPID has to be:
+// one younger than new_ipid_modcall_min_age_hours gets a cutoff, one at or
+// past it does not.
+func TestNewIPIDModcallLogLimitAgeThreshold(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig() // 10-hour age threshold
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitAgeThreshold"
+
+	ipFirstSeenTracker.mu.Lock()
+	ipFirstSeenTracker.times[ipid] = time.Now().Add(-9 * time.Hour)
+	ipFirstSeenTracker.mu.Unlock()
+	if cutoff := newIPIDModcallBufferCutoff(ipid); cutoff.IsZero() {
+		t.Error("an IPID one hour below the age threshold got no cutoff, want the limited buffer")
+	}
+
+	ipFirstSeenTracker.mu.Lock()
+	ipFirstSeenTracker.times[ipid] = time.Now().Add(-10 * time.Hour)
+	ipFirstSeenTracker.mu.Unlock()
+	if cutoff := newIPIDModcallBufferCutoff(ipid); !cutoff.IsZero() {
+		t.Errorf("an IPID at the age threshold got cutoff %v, want zero (full buffer)", cutoff)
+	}
+}
+
+// TestNewIPIDModcallLogLimitKnownIPIDNotLimited verifies IPIDs seeded with the
+// epoch (returning players loaded from the database at startup) are never
+// limited, even while the limit is on.
+func TestNewIPIDModcallLogLimitKnownIPIDNotLimited(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitEpoch"
+	ipFirstSeenTracker.mu.Lock()
+	ipFirstSeenTracker.times[ipid] = time.Unix(0, 0)
+	ipFirstSeenTracker.mu.Unlock()
+
+	if cutoff := newIPIDModcallBufferCutoff(ipid); !cutoff.IsZero() {
+		t.Errorf("an epoch-seeded known IPID got cutoff %v, want zero (full buffer)", cutoff)
+	}
+}
+
+// TestNewIPIDModcallLogLimitUnseenIPIDNotLimited verifies an IPID the tracker
+// has never seen gets no cutoff (the same fail-open rule as the new-IPID
+// cooldowns).
+func TestNewIPIDModcallLogLimitUnseenIPIDNotLimited(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+	resetFirstSeenTracker()
+
+	if cutoff := newIPIDModcallBufferCutoff("testModcallLogLimitUnseen"); !cutoff.IsZero() {
+		t.Errorf("an IPID with no tracker entry got cutoff %v, want zero (full buffer)", cutoff)
+	}
+}
+
+// TestNewIPIDModcallLogLimitAgeCheckDisabled verifies a 0-hour minimum age
+// disables the age check, so no modcall gets a cutoff even with the limit on.
+func TestNewIPIDModcallLogLimitAgeCheckDisabled(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+	config.NewIPIDModcallMinAgeHours = 0
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitAgeDisabled"
+	recordIPFirstSeen(ipid)
+
+	if cutoff := newIPIDModcallBufferCutoff(ipid); !cutoff.IsZero() {
+		t.Errorf("a brand-new IPID got cutoff %v with new_ipid_modcall_min_age_hours = 0, want zero", cutoff)
+	}
+}
+
+// TestNewIPIDModcallLogLimitBufferHoursFallback verifies a configured buffer
+// below 1 hour falls back to 1 hour instead of sending no logs at all.
+func TestNewIPIDModcallLogLimitBufferHoursFallback(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+	config.NewIPIDModcallBufferHours = 0
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitBufferFallback"
+	recordIPFirstSeen(ipid)
+
+	cutoff := newIPIDModcallBufferCutoff(ipid)
+	if cutoff.IsZero() {
+		t.Fatal("brand-new IPID got no cutoff")
+	}
+	want := time.Now().Add(-1 * time.Hour)
+	if cutoff.Before(want.Add(-5*time.Second)) || cutoff.After(want.Add(5*time.Second)) {
+		t.Errorf("cutoff with buffer_hours=0 = %v, want about 1 hour ago (%v)", cutoff, want)
+	}
+}
+
+// TestNewIPIDModcallLogLimitCustomBufferHours verifies the configured buffer
+// length is what the cutoff uses (e.g. 3 hours).
+func TestNewIPIDModcallLogLimitCustomBufferHours(t *testing.T) {
+	oldConfig := config
+	defer func() { config = oldConfig }()
+
+	config = settings.DefaultConfig()
+	config.NewIPIDModcallBufferHours = 3
+
+	resetFirstSeenTracker()
+	ipid := "testModcallLogLimitCustomWindow"
+	recordIPFirstSeen(ipid)
+
+	cutoff := newIPIDModcallBufferCutoff(ipid)
+	if cutoff.IsZero() {
+		t.Fatal("brand-new IPID got no cutoff")
+	}
+	want := time.Now().Add(-3 * time.Hour)
+	if cutoff.Before(want.Add(-5*time.Second)) || cutoff.After(want.Add(5*time.Second)) {
+		t.Errorf("cutoff with buffer_hours=3 = %v, want about 3 hours ago (%v)", cutoff, want)
+	}
+}

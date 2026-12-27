@@ -2118,6 +2118,42 @@ func checkNewIPIDModcallCooldown(ipid string) (bool, int) {
 	return false, 0
 }
 
+// newIPIDModcallBufferCutoff returns the cutoff before which the calling
+// area's report buffer lines are left out of a modcall report. The limit
+// exists to stop modcall spamming used to invade players' privacy through the
+// modcall webhook: a modcall carries the area's recent chat logs (up to the
+// 24-hour report buffer) to the webhook, so a throwaway connection could
+// otherwise modcall and leave to pull that whole log dump off it. While
+// new_ipid_modcall_log_limit is on and the IPID is younger than
+// new_ipid_modcall_min_age_hours, the cutoff is
+// new_ipid_modcall_buffer_hours ago (values below 1 fall back to 1), so the
+// modcall still goes through but only carries that many hours of logs.
+// A zero cutoff means no limit: the modcall carries the full buffer.
+//
+// "Age" is the same first-seen age the new-IPID cooldowns use: IPIDs already
+// known from a previous server session are seeded with the epoch at startup
+// (so they are never limited), and IPIDs the tracker has never seen are not
+// limited either.
+func newIPIDModcallBufferCutoff(ipid string) time.Time {
+	if config == nil || !config.NewIPIDModcallLogLimit || config.NewIPIDModcallMinAgeHours <= 0 {
+		return time.Time{}
+	}
+	ipFirstSeenTracker.mu.Lock()
+	firstSeen, exists := ipFirstSeenTracker.times[ipid]
+	ipFirstSeenTracker.mu.Unlock()
+	if !exists {
+		return time.Time{}
+	}
+	if time.Since(firstSeen) >= time.Duration(config.NewIPIDModcallMinAgeHours)*time.Hour {
+		return time.Time{}
+	}
+	hours := config.NewIPIDModcallBufferHours
+	if hours < 1 {
+		hours = 1
+	}
+	return time.Now().Add(-time.Duration(hours) * time.Hour)
+}
+
 // checkGlobalNewIPRateLimit checks whether too many new unique IPs have arrived within
 // the configured time window. If so, connections from IPs that have never been seen before
 // are rejected to protect the server against distributed floods using many unique IPs.
