@@ -186,6 +186,9 @@ func serverFeatures() []string {
 		"command_packets",
 		// Looks and text effects of IC messages (MEX).
 		"message_extras",
+		// How clients log in with AUTH: with a username and a password. A
+		// server names only the one method that it uses.
+		"auth_basic",
 		"arup",
 	}, pairFeatures()...)
 }

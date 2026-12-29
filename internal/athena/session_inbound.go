@@ -106,6 +106,14 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 		}
 		return
 	}
+	// aolib models AUTH as server→client only; a client's login arrives here.
+	if header == "AUTH" {
+		if client.Uid() == -1 {
+			return
+		}
+		pktLogin(client, wire)
+		return
+	}
 	// Other JSON frames never parse as FantaCode; drop them before the
 	// positional parse would choke on the leading '{'.
 	if len(wire) > 0 && wire[0] == '{' {

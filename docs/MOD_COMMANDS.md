@@ -29,7 +29,7 @@ Need to hand one account a single command without changing its role or bitfield 
 
 | Command | Permission | Description |
 |---------|-----------|-------------|
-| `/login <username> <password>` | NONE | Sign in to your moderator account |
+| `/login <username> <password>` | NONE | Sign in to your moderator account. Clients that support `auth_basic` have a login window for it |
 | `/logout` | NONE | Sign out |
 | `mkusr <username> <password>` (CLI) | server stdin | Create the first moderator account |
 | `/mkusr <username> <password> <role>` | ADMIN | Create a moderator user |
