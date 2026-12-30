@@ -2143,7 +2143,7 @@ func (client *Client) JoinArea(area *area.Area) {
 		area.AddVisiblePlayer()
 	}
 	def, pro := area.HP()
-	client.Send(&aolib.LE{Evidence: leEvidenceItems(firstAreaEvidence())})
+	client.Send(&aolib.LE{Evidence: leEvidenceItems(area.Evidence())})
 	client.Send(&aolib.CharsCheck{Taken: charAvailabilities(area.Taken())})
 	client.Send(&aolib.HPToClient{Bar: aolib.PenaltyBarDefense, Value: def})
 	client.Send(&aolib.HPToClient{Bar: aolib.PenaltyBarProsecution, Value: pro})
