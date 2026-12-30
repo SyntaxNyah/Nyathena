@@ -92,7 +92,7 @@ func (g *PairGroup) dissolve(reason string) {
 			m.SendServerMessage(reason)
 		}
 		if m.supportsGroupPair() {
-			m.Send(&GP{GroupID: groupID, Members: []GPMember{}})
+			m.Send(&aolib.GP{GroupID: groupID, Members: []aolib.GPMembersItem{}})
 		}
 		sendNoGroup(m)
 	}
@@ -132,12 +132,12 @@ func (g *PairGroup) IsLeash() bool {
 
 // buildGP snapshots the accepted roster as a GP packet (ordered, speaker
 // included) for the JSON-only group-pair extension.
-func (g *PairGroup) buildGP() *GP {
+func (g *PairGroup) buildGP() *aolib.GP {
 	accepted := g.acceptedMembers()
-	members := make([]GPMember, 0, len(accepted))
+	members := make([]aolib.GPMembersItem, 0, len(accepted))
 	for i, m := range accepted {
 		pi := m.PairInfo()
-		members = append(members, GPMember{
+		members = append(members, aolib.GPMembersItem{
 			UID:    m.Uid(),
 			CharID: m.CharID(),
 			Name:   pi.name,
@@ -148,7 +148,7 @@ func (g *PairGroup) buildGP() *GP {
 			Order:  i,
 		})
 	}
-	return &GP{GroupID: g.groupID, Members: members}
+	return &aolib.GP{GroupID: g.groupID, Members: members}
 }
 
 // remove gracefully removes one member from the group. If fewer than two
@@ -180,7 +180,7 @@ func (g *PairGroup) remove(member *Client, reason string) {
 				m.SendServerMessage("The pairing group was dissolved.")
 			}
 			if m.supportsGroupPair() {
-				m.Send(&GP{GroupID: g.groupID, Members: []GPMember{}})
+				m.Send(&aolib.GP{GroupID: g.groupID, Members: []aolib.GPMembersItem{}})
 			}
 			sendNoGroup(m)
 		}
@@ -194,7 +194,7 @@ func (g *PairGroup) remove(member *Client, reason string) {
 	}
 
 	if member.supportsGroupPair() {
-		member.Send(&GP{GroupID: g.groupID, Members: []GPMember{}})
+		member.Send(&aolib.GP{GroupID: g.groupID, Members: []aolib.GPMembersItem{}})
 	}
 	sendNoGroup(member)
 }

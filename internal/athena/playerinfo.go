@@ -6,10 +6,10 @@ import (
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
 )
 
-// PlayerInfo is Nyathena's second JSON-only custom packet, after GP. It
-// carries one player's moderation identifiers to a recipient the server has
-// verified holds BAN_INFO. Header "PI" is not part of the aolib spec; it is
-// registered locally through packetutil, exactly like GP.
+// PlayerInfo is a JSON-only custom packet. It carries one player's moderation
+// identifiers to a recipient the server has verified holds BAN_INFO. Header
+// "PI" is not part of the aolib spec; it is registered locally through
+// packetutil, like Topology.
 //
 // JSON clients (LemmyAO and other aolib-ts peers) get this packet instead of
 // the legacy raw PU type-4 IPID slot, which aolib only models up to type 3.

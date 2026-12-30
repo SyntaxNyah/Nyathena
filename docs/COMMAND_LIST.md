@@ -193,9 +193,10 @@ Nyathena (`internal/athena/register.go`):
 packetutil.RegisterLocal("CML", cmlCodec())
 ```
 
-`RegisterLocal` is used only because aolib does not model this Akashi packet
-yet; on the wire it is still a normal AO2 `CML#…#%` packet, and the `Send`
-path applies the same AO2 escaping as every other packet.
+aolib models CML canonically since 2.7.0 (`CMLToServer`/`CMLToClient`); Nyathena's
+outbound list keeps its own type and local codec. On the wire it is still a
+normal AO2 `CML#…#%` packet, and the `Send` path applies the same AO2 escaping
+as every other packet.
 
 Client:
 

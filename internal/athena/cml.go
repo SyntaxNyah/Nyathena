@@ -115,9 +115,10 @@ type cmlEntry struct {
 //   - The list is re-sent only when it actually changed (Akashi's
 //     CommandListSender compares against the last sent list).
 //
-// Nyathena registers CML through packetutil only because aolib does not model
-// this Akashi extension yet; on the wire it is a normal `CML#…#%` packet, so
-// any AO2 client (FantaCode or Nyathena's JSON transport) can read it.
+// aolib models CML canonically since 2.7.0 (CMLToServer/CMLToClient); the
+// outbound list keeps its own type and local packetutil codec. On the wire it
+// is a normal `CML#…#%` packet, so any AO2 client (FantaCode or Nyathena's
+// JSON transport) can read it.
 type CML struct {
 	Commands []string `json:"commands"`
 }

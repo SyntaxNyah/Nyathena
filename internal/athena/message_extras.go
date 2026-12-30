@@ -1,10 +1,12 @@
 package athena
 
 import (
+	"runtime/debug"
 	"strings"
 	"unicode/utf8"
 
 	aolib "github.com/AO-Underground/aolib/go/v2"
+	"github.com/MangosArentLiterature/Athena/internal/logger"
 	"github.com/MangosArentLiterature/Athena/internal/packetutil"
 )
 
@@ -47,12 +49,53 @@ func (ms *MSToClient) extrasWire() []byte {
 	return []byte("MEX#" + encode(extras.look) + "#" + encode(extras.textEffects) + "#" + encode(extras.partnerLook) + "#%")
 }
 
-// receive handles one packet. A MEX only counts for the packet right after it.
+// receive feeds one inbound frame to the aolib session. A MEX only counts for
+// the packet right after it.
+//
+// A CML request is answered in the form it came in (FantaCode CML#% or the
+// {"$header":"CML"} envelope), and the typed CMLToServer the session decodes
+// it to no longer carries that, so the request form is noted here first.
 func (client *Client) receive(rawPacket string) {
-	client.sess.Receive([]byte(rawPacket))
+	if isCMLRequest(rawPacket) {
+		client.cmlFanta.Store(rawPacket[0] != '{')
+	}
+	client.decodeIntoSession(rawPacket)
 	if !strings.HasPrefix(rawPacket, "MEX#") {
 		client.nextExtras = messageExtras{}
 	}
+}
+
+// decodeIntoSession hands one frame to the aolib session. The session is
+// documented never to panic on inbound bytes, but aolib 2.7.0's generated
+// ParseCMD slices past the body of a short CMD frame ("CMD#%", "CMD#name#%"),
+// which would take the read loop's goroutine down with it. The panic is
+// recovered and the frame dropped instead.
+func (client *Client) decodeIntoSession(rawPacket string) {
+	defer func() {
+		if r := recover(); r != nil {
+			preview := rawPacket
+			if len(preview) > 120 {
+				preview = preview[:120]
+			}
+			logger.LogErrorf("dropped %q frame from IPID:%v UID:%v — aolib decoder panic: %v\n%s",
+				preview, client.Ipid(), client.Uid(), r, debug.Stack())
+		}
+	}()
+	client.sess.Receive([]byte(rawPacket))
+}
+
+// isCMLRequest reports whether a raw inbound frame is a CML request, in either
+// wire form (FantaCode CML#% or the JSON envelope). The substring test keeps
+// the header parse off the JSON hot path for every other packet.
+func isCMLRequest(rawPacket string) bool {
+	if rawPacket == "CML" || strings.HasPrefix(rawPacket, "CML#") {
+		return true
+	}
+	if !strings.HasPrefix(rawPacket, "{") || !strings.Contains(rawPacket, "CML") {
+		return false
+	}
+	header, err := aolib.ReadHeader([]byte(rawPacket))
+	return err == nil && header == "CML"
 }
 
 // pktMEX keeps the extras for the next message. An empty one asks to get those

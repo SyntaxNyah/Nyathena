@@ -18,8 +18,8 @@ func (client *Client) handle(mustJoin bool, fn func(*Client, *aolib.Packet), p a
 
 // registerInbound wires the aolib session's typed On*/OnCustom hooks so every
 // inbound packet reaches its existing pktXxx handler through a reconstructed
-// positional body. Canonical headers use the typed .on() helpers; Nyathena's
-// custom headers (MS, FL, TT, SETCASE, CASEA) use OnCustom.
+// positional body. Canonical headers use the typed On* helpers; Nyathena's
+// custom header (TT) uses OnCustom.
 func (client *Client) registerInbound() {
 	s := client.sess
 
@@ -57,6 +57,28 @@ func (client *Client) registerInbound() {
 		pktCaseAnn(client, p)
 	})
 
+	// MEX, CMD, CML, PG and PGP became canonical client→server packets in
+	// aolib 2.7.0, so the session decodes them into its typed forms and
+	// dispatches them here; handleUnknownHeader no longer sees them.
+	s.OnMEX(func(p *aolib.MEXToServer) { client.handle(true, pktMEX, p) })
+	s.OnCMD(func(p *aolib.CMD) {
+		if client.Uid() == -1 {
+			return
+		}
+		if ct, ok := commandPacketToCT(p); ok {
+			client.handle(true, pktOOC, ct)
+		}
+	})
+	s.OnCML(func(*aolib.CMLToServer) {
+		if client.Uid() == -1 {
+			return
+		}
+		client.wantsCML.Store(true)
+		sendCMLToClient(client)
+	})
+	s.OnPG(func(p *aolib.PGToServer) { client.handle(true, pktPG, p) })
+	s.OnPGP(func(p *aolib.PGP) { client.handle(true, pktPGP, p) })
+
 	// Custom codec headers (both-wire, registered via RegisterPacket).
 	for _, h := range []struct {
 		header   string
@@ -76,36 +98,9 @@ func (client *Client) registerInbound() {
 
 // handleUnknownHeader frames an unmodeled header positionally from the Fanta
 // wire so its handler still runs. FL (client→server feature advertisement), PW
-// (password) and MEX (looks and text effects) are the FantaCode headers aolib's
-// canonical registry doesn't model in this direction; everything else is dropped.
-//
-// CML is the one inbound extension request: an empty CML packet (FantaCode
-// "CML#%", or {"$header":"CML"} on the JSON transport) asks for the command
-// list and subscribes the client to its changes, exactly like Akashi's
-// CommandListHandler, which ignores the packet's contents. Like that handler
-// (registered with permission::user), the request only counts after the client
-// has joined.
+// (password) and AUTH (a client's login) are the headers aolib's canonical
+// registry doesn't model in this direction; everything else is dropped.
 func (client *Client) handleUnknownHeader(header string, wire []byte) {
-	if header == "CML" {
-		if client.Uid() == -1 {
-			return
-		}
-		client.cmlFanta.Store(len(wire) == 0 || wire[0] != '{')
-		client.wantsCML.Store(true)
-		sendCMLToClient(client)
-		return
-	}
-	// CMD belongs to the same FL feature as CML, so a client that sees
-	// "command_packets" sends its slash commands this way instead of as a CT.
-	if header == "CMD" {
-		if client.Uid() == -1 {
-			return
-		}
-		if ct, ok := commandPacketToCT(wire); ok {
-			client.handle(true, pktOOC, ct)
-		}
-		return
-	}
 	// aolib models AUTH as server→client only; a client's login arrives here.
 	if header == "AUTH" {
 		if client.Uid() == -1 {
@@ -114,8 +109,8 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 		pktLogin(client, wire)
 		return
 	}
-	// Other JSON frames never parse as FantaCode; drop them before the
-	// positional parse would choke on the leading '{'.
+	// JSON frames never parse as FantaCode; drop them before the positional
+	// parse would choke on the leading '{'.
 	if len(wire) > 0 && wire[0] == '{' {
 		return
 	}
@@ -129,21 +124,6 @@ func (client *Client) handleUnknownHeader(header string, wire []byte) {
 			return
 		}
 		pktPW(client, pkt)
-	case "PG":
-		if client.Uid() == -1 {
-			return
-		}
-		pktPG(client, pkt)
-	case "PGP":
-		if client.Uid() == -1 {
-			return
-		}
-		pktPGP(client, pkt)
-	case "MEX":
-		if client.Uid() == -1 {
-			return
-		}
-		pktMEX(client, pkt)
 	case "FL":
 		// aolib models FL as server→client only; the client's own FL arrives here.
 		pktFL(client, pkt)

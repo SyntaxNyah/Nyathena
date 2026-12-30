@@ -23,24 +23,17 @@ func init() {
 	// FantaCode AND a JSON form through aolib.Encode/Decode.
 	packetutil.Register[*TTPacket]("TT", ttCodec())
 
-	// GP is the JSON-only group-pair roster announcement (server→client).
-	// Outbound-only: clients never send GP back, so RegisterLocal (rather than
-	// the both-wire Register) is the right registration.
-	packetutil.RegisterLocal("GP", gpCodec())
-
-	// PI is the second JSON-only extension: one player's UID/IPID pair for
-	// moderators. Like GP it is outbound-only and deliberately outside the
-	// canonical spec.
+	// PI is a JSON-only extension: one player's UID/IPID pair for moderators.
+	// Outbound-only and deliberately outside the canonical spec, like TP.
 	packetutil.RegisterLocal("PI", playerInfoCodec())
 
-	// TP is the third JSON-only extension: an authoritative area/hub topology
-	// snapshot. Outbound-only and outside the canonical spec, like GP/PI.
+	// TP is a JSON-only extension: an authoritative area/hub topology
+	// snapshot. Outbound-only and outside the canonical spec, like PI.
 	packetutil.RegisterLocal("TP", topologyCodec())
 
-	// CML is Akashi's command-list protocol packet (FL feature
-	// "command_packets"). It is an ordinary AO2 packet on the wire, not a
-	// JSON-envelope extension like GP/PI/TP; it is registered here because
-	// aolib does not model it yet.
+	// CML is Akashi's command-list protocol (FL feature "command_packets").
+	// aolib models it canonically since 2.7.0 (CMLToServer/CMLToClient); the
+	// outbound list keeps its own type and local codec here.
 	packetutil.RegisterLocal("CML", cmlCodec())
 
 }

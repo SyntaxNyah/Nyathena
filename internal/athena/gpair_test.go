@@ -27,12 +27,12 @@ func TestParseOffsetUnescapesAnd(t *testing.T) {
 	}
 }
 
-// TestGPEncodeJSON verifies that the JSON-only GP packet routes through its
-// custom codec and carries the $header, group_id and ordered members.
+// TestGPEncodeJSON verifies that the JSON-only GP spec packet carries the
+// $header, group_id and ordered members.
 func TestGPEncodeJSON(t *testing.T) {
-	gp := &GP{GroupID: "100", Members: []GPMember{
-		{UID: 100, CharID: 0, Name: "Phoenix", Order: 0},
-		{UID: 101, CharID: 1, Name: "Maya", Order: 1},
+	gp := &aolib.GP{GroupID: "100", Members: []aolib.GPMembersItem{
+		{UID: 100, CharID: 0, Name: "Phoenix", Flip: aolib.FlipNone, Order: 0},
+		{UID: 101, CharID: 1, Name: "Maya", Flip: aolib.FlipNone, Order: 1},
 	}}
 
 	b, err := packetutil.Encode(gp, aolib.WireJSON)

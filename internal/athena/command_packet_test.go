@@ -4,23 +4,29 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	aolib "github.com/AO-Underground/aolib/go/v2"
 )
 
 func TestCommandPacketToCT(t *testing.T) {
-	for wire, want := range map[string]string{
-		"CMD#Tester#about#%":                        "/about",
-		"CMD#Tester#pm#3#50<percent> <and> <num>#%": "/pm 3 50% & #",
-		"CMD#Tester#login#name##x#%":                "/login name  x",
-		`{"$header":"CMD","name":"Tester","command":"pm","arguments":["3","a#b"]}`: "/pm 3 a#b",
+	for cmd, want := range map[*aolib.CMD]string{
+		{Name: "Tester", Command: "about"}:                                       "/about",
+		{Name: "Tester", Command: "pm", Arguments: []string{"3", "50% & #"}}:     "/pm 3 50% & #",
+		{Name: "Tester", Command: "login", Arguments: []string{"name", "", "x"}}: "/login name  x",
+		{Name: "Tester", Command: "pm", Arguments: []string{"3", "a#b"}}:         "/pm 3 a#b",
 	} {
-		ct, ok := commandPacketToCT([]byte(wire))
+		ct, ok := commandPacketToCT(cmd)
 		if !ok || ct.Name != "Tester" || ct.Message != want {
-			t.Errorf("%s: got %+v, %v, want the line %q", wire, ct, ok, want)
+			t.Errorf("%+v: got %+v, %v, want the line %q", cmd, ct, ok, want)
 		}
 	}
-	for _, wire := range []string{"CMD#%", "CMD#Tester#%", "CMD#Tester##%", `{"$header":"CMD"}`, "{"} {
-		if _, ok := commandPacketToCT([]byte(wire)); ok {
-			t.Errorf("%s was read as a command", wire)
+	for _, cmd := range []*aolib.CMD{
+		{},
+		{Name: "Tester"},
+		{Name: "Tester", Command: "   "},
+	} {
+		if _, ok := commandPacketToCT(cmd); ok {
+			t.Errorf("%+v was read as a command", cmd)
 		}
 	}
 }
@@ -35,16 +41,47 @@ func TestCMDRunsACommand(t *testing.T) {
 	}
 	conn := &capturingConn{}
 	c := cmlAllPermsClient(conn)
-	c.handleUnknownHeader("CMD", []byte("CMD#Tester#nosuchcommand#x#%"))
+	c.receive("CMD#Tester#nosuchcommand#x#%")
 	if out := strings.Join(conn.snapshot(), ""); !strings.Contains(out, "Invalid command.") {
 		t.Errorf("the command did not reach ParseCommand, got %q", out)
+	}
+
+	// The JSON envelope reaches the same pipeline.
+	jsonConn := &capturingConn{}
+	c = cmlAllPermsClient(jsonConn)
+	c.jsonMode.Store(true)
+	c.receive(`{"$header":"CMD","name":"Tester","command":"nosuchcommand","arguments":["x"]}`)
+	if out := strings.Join(jsonConn.snapshot(), ""); !strings.Contains(out, "Invalid command.") {
+		t.Errorf("the JSON command did not reach ParseCommand, got %q", out)
 	}
 
 	waiting := &capturingConn{}
 	c = cmlAllPermsClient(waiting)
 	c.SetUid(-1)
-	c.handleUnknownHeader("CMD", []byte("CMD#Tester#nosuchcommand#%"))
+	c.receive("CMD#Tester#nosuchcommand#%")
 	if out := waiting.snapshot(); len(out) != 0 {
 		t.Errorf("a command ran before joining: %q", out)
+	}
+}
+
+// A CMD frame that decodes without a command name, or is rejected at decode,
+// runs nothing — and the short frames that trip aolib's ParseCMD panic are
+// dropped by the decoder guard instead of crashing the read loop.
+func TestCMDRejectsIncompleteFrames(t *testing.T) {
+	initCommands()
+	cmlAllFeaturesConfig(t)
+	for _, wire := range []string{
+		"CMD#%",
+		"CMD#Tester#%",
+		"CMD#Tester##%",
+		`{"$header":"CMD"}`,
+		"{",
+	} {
+		conn := &capturingConn{}
+		c := cmlAllPermsClient(conn)
+		c.receive(wire)
+		if got := conn.snapshot(); len(got) != 0 {
+			t.Errorf("%s ran something: %q", wire, got)
+		}
 	}
 }

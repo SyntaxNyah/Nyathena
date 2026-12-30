@@ -16,8 +16,7 @@ type TopologyHub struct {
 	Rooms []string `json:"rooms"`
 }
 
-// Topology is Nyathena's third JSON-only custom packet, after GP and PI. It is
-// an authoritative area/hub snapshot:
+// Topology is a JSON-only custom packet: an authoritative area/hub snapshot:
 //
 //   - Areas: the full global area list, including rooms hidden in hubs.
 //   - View: the collapsed root FA list the server would send to a client.

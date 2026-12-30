@@ -1,56 +1,10 @@
 package athena
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
-
-	aolib "github.com/AO-Underground/aolib/go/v2"
-
-	"github.com/MangosArentLiterature/Athena/internal/packetutil"
 )
-
-// GPMember is one ordered member of a group roster. Order is the z-order:
-// 0 front-most, increasing toward the back. Every accepted member (speaker
-// included) appears here, so the list position is the single source of truth
-// for on-screen ordering.
-type GPMember struct {
-	UID    int          `json:"uid"`
-	CharID int          `json:"char_id"`
-	Name   string       `json:"name"`
-	Emote  string       `json:"emote"`
-	Side   string       `json:"side"`
-	Offset aolib.Offset `json:"offset"`
-	Flip   aolib.Flip   `json:"flip"`
-	Order  int          `json:"order"`
-}
-
-// GP is the server→client group-pair roster announcement. JSON-only custom
-// packet (header "GP", registered via packetutil.RegisterLocal); it carries the
-// full ordered roster as an idempotent snapshot so clients just replace their
-// group state on every change.
-type GP struct {
-	GroupID string     `json:"group_id"`
-	Members []GPMember `json:"members"`
-}
-
-// Header returns the wire header "GP".
-func (p *GP) Header() string { return "GP" }
-
-// Args is unused: GP is JSON-only and never encoded as FantaCode.
-func (p *GP) Args() []string { return nil }
-
-// gpCodec registers GP's JSON-only outbound form. There is no FantaCode form —
-// group pairing requires JSON mode (supportsGroupPair gates on jsonMode), so
-// the EncodeFanta closure is intentionally left nil.
-func gpCodec() packetutil.Codec {
-	return packetutil.Codec{
-		EncodeJSON: func(p any) ([]byte, error) {
-			return json.Marshal(p.(*GP))
-		},
-	}
-}
 
 // sendGroupState pushes the group's current roster to every accepted member
 // that negotiated the grouppair feature.

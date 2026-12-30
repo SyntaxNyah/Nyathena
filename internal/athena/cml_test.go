@@ -2,9 +2,11 @@ package athena
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	aolib "github.com/AO-Underground/aolib/go/v2"
@@ -29,14 +31,32 @@ func cmlAllFeaturesConfig(t *testing.T) {
 	t.Cleanup(func() { config = orig })
 }
 
+// cmlClientSeq gives every built client its own IPID: the per-IP limits (OOC
+// timestamps, AUTH logins, connection counts) are keyed by it, so one test
+// client must never spend the budget of another.
+var cmlClientSeq atomic.Int64
+
+func nextCmlIPID() string { return fmt.Sprintf("ip-cml-%d", cmlClientSeq.Add(1)) }
+
+// cmlClient is a joined client with a live aolib session, so raw frames can be
+// fed to it through receive like a connected player's. sendCh is nil so every
+// reply lands on conn at once.
+func cmlClient(conn *capturingConn) *Client {
+	if conn == nil {
+		conn = &capturingConn{}
+	}
+	c := NewClient(conn, nextCmlIPID())
+	c.sendCh = nil // written at once
+	c.uid, c.char = 1, -1
+	return c
+}
+
 // cmlAllPermsClient is an all-permission client: every permission check
 // short-circuits on HasPermission, so clientCanUseCommand never has to consult
 // area or hub state.
 func cmlAllPermsClient(conn *capturingConn) *Client {
-	c := &Client{uid: 1, char: -1, perms: math.MaxUint64}
-	if conn != nil {
-		c.conn = conn
-	}
+	c := cmlClient(conn)
+	c.perms = math.MaxUint64
 	return c
 }
 
@@ -312,7 +332,7 @@ func TestCMLFantaWire(t *testing.T) {
 
 	conn := &capturingConn{}
 	c := cmlAllPermsClient(conn) // FantaCode client: jsonMode stays false
-	c.handleUnknownHeader("CML", []byte("CML#%"))
+	c.receive("CML#%")
 	if !c.WantsCML() {
 		t.Fatal("client did not subscribe after sending an empty CML packet")
 	}
@@ -390,14 +410,14 @@ func TestCMLRequestSubscribesAndDeduplicates(t *testing.T) {
 	t.Cleanup(func() { clients = origClients })
 
 	conn := &capturingConn{}
-	c := &Client{conn: conn, uid: 1, char: -1}
+	c := cmlClient(conn)
 	c.area = makeTestArea("CML Lobby")
 	c.jsonMode.Store(true)
 	clients.AddClient(c)
 	clients.RegisterUID(c)
 
 	// Ask the way a JSON-transport client does.
-	c.handleUnknownHeader("CML", []byte(`{"$header":"CML"}`))
+	c.receive(`{"$header":"CML"}`)
 	if !c.WantsCML() {
 		t.Fatal("client did not subscribe after sending a CML request")
 	}
@@ -460,7 +480,7 @@ func TestCMLGoesToBothWires(t *testing.T) {
 
 	fantaConn := &capturingConn{}
 	fanta := cmlAllPermsClient(fantaConn)
-	fanta.handleUnknownHeader("CML", []byte("CML#%"))
+	fanta.receive("CML#%")
 	fantaFrames := fantaConn.snapshot()
 	if len(fantaFrames) != 1 || !strings.HasPrefix(fantaFrames[0], "CML#") || !strings.HasSuffix(fantaFrames[0], "#%") {
 		t.Fatalf("FantaCode client got %v, want one CML#...#%% frame", fantaFrames)
@@ -469,7 +489,7 @@ func TestCMLGoesToBothWires(t *testing.T) {
 	jsonConn := &capturingConn{}
 	jsonClient := cmlAllPermsClient(jsonConn)
 	jsonClient.jsonMode.Store(true)
-	jsonClient.handleUnknownHeader("CML", []byte(`{"$header":"CML"}`))
+	jsonClient.receive(`{"$header":"CML"}`)
 	jsonFrames := jsonConn.snapshot()
 	if len(jsonFrames) != 1 || !strings.Contains(jsonFrames[0], `"$header":"CML"`) {
 		t.Fatalf("JSON client got %v, want one CML envelope", jsonFrames)
@@ -492,8 +512,9 @@ func TestCMLRequestIgnoredBeforeJoin(t *testing.T) {
 	cmlAllFeaturesConfig(t)
 
 	conn := &capturingConn{}
-	c := &Client{conn: conn, uid: -1, char: -1}
-	c.handleUnknownHeader("CML", []byte("CML#%"))
+	c := NewClient(conn, nextCmlIPID())
+	c.sendCh = nil // written at once
+	c.receive("CML#%")
 	if c.WantsCML() {
 		t.Error("pre-join client subscribed to CML")
 	}
@@ -512,7 +533,7 @@ func TestCMLAnswersInTheFormOfTheRequest(t *testing.T) {
 		c := cmlAllPermsClient(conn)
 		c.area = makeTestArea("CML Form")
 		c.jsonMode.Store(true)
-		c.handleUnknownHeader("CML", []byte(request))
+		c.receive(request)
 		c.SetPerms(0)
 		frames := conn.snapshot()
 		if len(frames) != 2 {

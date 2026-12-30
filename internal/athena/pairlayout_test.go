@@ -260,10 +260,12 @@ func TestTheOthersSeeWhereAMemberStands(t *testing.T) {
 	w.anna.receive("PGP#20<and>-500#1#")
 	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11,"x":20,"y":-100,"flip":true}#{"uid":12}#{"uid":13}#%`)
 	w.anna.receive("PGP#20<and>-100#1#")
+	// An empty PGP is the spec's defaults: offset 0&0, no flip.
 	w.anna.receive("PGP#")
-	want(t, packets(w.bobC, "PG#"))
-	w.anna.receive("PGP#x#0#")
 	want(t, packets(w.bobC, "PG#"), `PG#together#11#11##{"uid":11}#{"uid":12}#{"uid":13}#%`)
+	// A slot that is no number reads as 0 too, which is where she already is.
+	w.anna.receive("PGP#x#0#")
+	want(t, packets(w.bobC, "PG#"))
 
 	// On the stage she is where she last spoke.
 	w.anna.receive(line("one", "Phoenix", "0", "30"))
