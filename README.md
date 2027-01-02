@@ -2,6 +2,58 @@
 
 # Nyathena
 
+
+
+**Nyathena is now archived and is no longer actively maintained.**
+
+This decision follows ongoing concerns surrounding the direction of the Attorney Online 2 networking ecosystem, particularly the lack of communication and transparency surrounding the development of the new network specification and its apparent replacement by a closed-source networking library.
+
+## Why is Nyathena being archived?
+
+A significant part of Nyathena's purpose was to provide an extensible implementation of the Athena Attorney Online 2 server, while remaining compatible with the existing AO2 ecosystem.
+
+Unfortunately, the direction of upstream networking development has made continuing this work increasingly difficult to justify.
+
+A new networking protocol has apparently been developed without a publicly available  specification draft or meaningful documentation. Also there has been insufficient communication with independent developers and server operators. Nothing public has been made available at the time of writing and we are always just told to wait. But from what I know this new implementation appears to replace or substantially change the existing networking protocol, including the traditional `decryptor` handshake and existing packet structures.
+
+This creates a serious compatibility concern for the wider AO2 ecosystem.
+
+Existing clients and independent implementations have been built around the established protocol. Replacing that protocol without a transparent specification or a practical migration path risks breaking compatibility with existing clients, servers, and third-party projects.
+
+The problem is not that AO2 should never change its networking protocol without communication or a migration path or a sufficient enough reason.  Protocols evolve and implementations improve, and older systems eventually need replacing. The problem is how those changes are introduced and how little consideration appears to have been given to the developers who depend on the existing ecosystem. There are no significant improves other than roundtrip times and more auth methods. The same pitfalls of this net spec have been carried over.
+
+There has been no adequate public documentation for the new net spec. There has also been no clear migration strategy  and no meaningful opportunity for independent implementations to prepare for these changes. This is particularly concerning when server operators are expected to maintain compatibility with the latest supported AO2 client.
+
+**Compatibility cannot reasonably be expected when the means to achieve it are inaccessible.**
+
+## What happens next?
+
+Rather than continuing to invest in a server implementation that is becoming increasingly difficult to maintain and may eventually be forced into an entirely different networking ecosystem, I have decided to archive Nyathena.
+
+This does not necessarily mean that all of its work is being discarded.
+
+There are useful features that other servers could take inspiration from here and implementation details within Nyathena that may be extracted and reused in other projects. The intention is to preserve the parts that are worth keeping without carrying forward the existing codebase and its accumulated complexity.
+
+Future development may instead focus on a cleaner, more modular server architecture, with collaboration from other developers and an emphasis on extensibility.
+
+Projects such as **aolib** provide a much more suitable foundation for this direction. Rather than reinventing the networking layer, the goal would be to build on an existing implementation of the established protocol and introduce extensions only where they are genuinely necessary.
+
+The intention is not to reinvent the wheel, nor to introduce another incompatible implementation for the sake of it.
+
+## A final note
+
+I still believe that AO benefits from having independent servers, clients, libraries, and forks. They allow developers to experiment  fix problems and  introduce new features and are able to  explore ideas that might otherwise never be implemented.
+
+That ecosystem should be treated as a positive to the pool.
+
+However, maintaining independent implementations requires a reasonable degree of stability, transparency, and cooperation. When fundamental networking changes are developed without sufficient communication, it undermines the ability of independent developers to maintain their projects and meaningfully contribute to the ecosystem.
+
+I am not opposed to progress, nor am I asking that the existing protocol be supported indefinitely. I am disappointed by the lack of communication and the apparent disregard for the compatibility concerns of the people who have invested time into maintaining alternative implementations.
+
+Nyathena is therefore archived. Thank you to everyone who contributed, tested it, or took an interest in the project.
+
+The code remains available for anyone who wishes to use it. Please ensure that you comply with the project's licence when using, modifying, or redistributing it.
+
 **Nyathena** is a fork of [Athena](https://github.com/MangosArentLiterature/Athena) a lightweight AO2 (Attorney Online 2) server written in Go. It is maintained by [SyntaxNyah](https://github.com/syntaxnyah) with huge credits to [OmniTroid](https://github.com/OmniTroid) for supporting this project with many bug fixes, improvements and code cleanup — and for creating the [aolib-go](https://github.com/AO-Underground/aolib/tree/main/go) library and the JSON wire protocol it implements (co-authored with SyntaxNyah), which Nyathena now uses for all packet encoding. Huge shoutouts to them for the support.  Full credit for the original server, its design, and everything it's built on goes to [MangosArentLiterature](https://github.com/MangosArentLiterature).
 
 This started as a personal server project and kind of spiralled. One punishment command becoming ten, a casino system, tag system, account system, a bunch of mini games and the whole time it kept being *fun* to add things, which is not always how software development goes. That's entirely down to how well Athena is built. Adding a new feature rarely meant slow build times or having to debug for hours in the codebase. It usually just meant writing the thing.
