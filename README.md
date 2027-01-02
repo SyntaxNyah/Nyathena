@@ -38,7 +38,7 @@ Future development may instead focus on a cleaner, more modular server architect
 
 Projects such as **aolib** provide a much more suitable foundation for this direction. Rather than reinventing the networking layer, the goal would be to build on an existing implementation of the established protocol and introduce extensions only where they are genuinely necessary.
 
-The intention is not to reinvent the wheel, nor to introduce another incompatible implementation for the sake of it.
+The intention is not to reinvent the wheel, nor to introduce another incompatible implementation for the sake of it. And since they are claiming to reinvent the wheel without sufficient enough reworking, it's too much unnecessary effort since the protocol is still very similar other than the starting handshake and some other small differences. If you are going to reinvent the wheel, at least actually do that.
 
 ## A final note
 
